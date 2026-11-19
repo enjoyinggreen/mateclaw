@@ -138,6 +138,36 @@ class ModelDiscoveryServiceProbeValidationTest {
         assertTrue(result.getNewModels().isEmpty());
     }
 
+    @Test
+    void discoveryDoesNotChatProbeConfiguredEmbeddingAliases() {
+        provider.setSupportModelDiscovery(true);
+        ModelConfigEntity embedding = new ModelConfigEntity();
+        embedding.setModelName("probe-model");
+        embedding.setModelType("embedding");
+        when(configService.listModelsByProvider("loopback")).thenReturn(List.of(embedding));
+        response.set(completion("ok", "stop"));
+
+        var result = service.discoverModels("loopback");
+
+        assertNull(request.get(), "Embedding aliases must not receive a chat request");
+        assertNull(result.getDiscoveredModels().getFirst().getProbeOk());
+        assertTrue(result.getNewModels().isEmpty());
+    }
+
+    @Test
+    void connectionFallbackSelectsChatInsteadOfEmbeddingAlias() {
+        ModelConfigEntity embedding = new ModelConfigEntity();
+        embedding.setModelName("opaque-embedding");
+        embedding.setModelType("embedding");
+        ModelConfigEntity chat = new ModelConfigEntity();
+        chat.setModelName("legacy-chat");
+        when(configService.listModelsByProvider("loopback")).thenReturn(List.of(embedding, chat));
+        response.set(completion("ok", "stop"));
+
+        assertTrue(service.testConnection("loopback").isSuccess());
+        assertEquals("legacy-chat", request.get().path("model").asText());
+    }
+
     private String completion(String content, String reason) {
         try {
             return mapper.writeValueAsString(Map.of("choices", List.of(Map.of(

@@ -70,6 +70,9 @@ public class ModelConfigEntity {
      */
     private String modelType;
 
+    /** Embedding input policy: null is legacy generic; aliases require explicit qwen3. */
+    private String embeddingFamily;
+
     /**
      * Declared modalities the chat model can natively consume, JSON array of lowercase
      * names, e.g. {@code ["vision","video","audio"]}. {@code null} or blank → defer to

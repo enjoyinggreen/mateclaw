@@ -198,10 +198,14 @@ public class ModelDiscoveryService {
         // This catches any model the allow-list let through but the provider
         // actually rejects at request time. Failed probes are kept in the list
         // but marked probeOk=false so the UI can show a warning badge.
-        discovered = probeInParallel(discovered, provider, protocol);
+        List<ModelConfigEntity> configured = modelConfigService.listModelsByProvider(providerId);
+        Set<String> nonChatIds = configured.stream()
+                .filter(model -> !ModelConfigService.isChatModel(model))
+                .map(ModelConfigEntity::getModelName).collect(Collectors.toSet());
+        discovered = probeInParallel(discovered, provider, protocol, nonChatIds);
 
         // De-dupe against already-configured models for the "new" bucket
-        Set<String> existingIds = modelConfigService.listModelsByProvider(providerId).stream()
+        Set<String> existingIds = configured.stream()
                 .map(ModelConfigEntity::getModelName)
                 .collect(Collectors.toSet());
 
@@ -298,7 +302,8 @@ public class ModelDiscoveryService {
      */
     private List<ModelInfoDTO> probeInParallel(List<ModelInfoDTO> discovered,
                                                  ModelProviderEntity provider,
-                                                 ModelProtocol protocol) {
+                                                 ModelProtocol protocol,
+                                                 Set<String> nonChatIds) {
         if (discovered.isEmpty()) return discovered;
 
         // OpenAI ChatGPT has no model-level test, skip probe for it
@@ -307,7 +312,7 @@ public class ModelDiscoveryService {
         Semaphore sem = new Semaphore(MAX_PROBE_CONCURRENCY);
         List<CompletableFuture<Void>> futures = new ArrayList<>(discovered.size());
         for (ModelInfoDTO dto : discovered) {
-            if (isEmbeddingModelId(dto.getId())) {
+            if (nonChatIds.contains(dto.getId()) || isEmbeddingModelId(dto.getId())) {
                 // Embedding models don't speak chat completion — sendTestPrompt would
                 // 400 with InvalidParameter. Leave probeOk null (no warning badge)
                 // and surface a clear, non-error reason in probeError.
@@ -373,7 +378,9 @@ public class ModelDiscoveryService {
                 return TestResult.ok(latency, "连接成功");
             } else {
                 // 不支持模型发现（如智谱）：用第一个已配置模型发送测试请求
-                List<ModelConfigEntity> models = modelConfigService.listModelsByProvider(providerId);
+                List<ModelConfigEntity> models = modelConfigService.listModelsByProvider(providerId).stream()
+                        .filter(ModelConfigService::isChatModel)
+                        .filter(model -> !Boolean.FALSE.equals(model.getEnabled())).toList();
                 if (models.isEmpty()) {
                     throw new MateClawException("err.llm.no_model_for_test", "该供应商没有已配置的模型，无法测试连接");
                 }

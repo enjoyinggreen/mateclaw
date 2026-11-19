@@ -416,6 +416,8 @@ public class ModelProviderService {
         for (ModelProviderEntity candidate : candidates) {
             if (!isProviderConfigured(candidate)) continue;
             List<ModelConfigEntity> models = modelConfigService.listModelsByProvider(candidate.getProviderId());
+            models = models.stream().filter(ModelConfigService::isChatModel)
+                    .filter(model -> !Boolean.FALSE.equals(model.getEnabled())).toList();
             if (models.isEmpty()) continue;
             ModelConfigEntity first = models.get(0);
             modelConfigService.setDefaultModel(candidate.getProviderId(), first.getModelName());
@@ -429,6 +431,8 @@ public class ModelProviderService {
             return;
         }
         List<ModelConfigEntity> providerModels = modelConfigService.listModelsByProvider(providerId);
+        providerModels = providerModels.stream().filter(ModelConfigService::isChatModel)
+                .filter(model -> !Boolean.FALSE.equals(model.getEnabled())).toList();
         if (providerModels.isEmpty()) {
             return;
         }

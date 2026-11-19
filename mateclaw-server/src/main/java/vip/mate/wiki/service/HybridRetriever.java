@@ -1,5 +1,6 @@
 package vip.mate.wiki.service;
 
+import cn.hutool.json.JSONUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +19,7 @@ import vip.mate.wiki.retrieval.SnippetExtractor;
 import java.time.Duration;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.function.Predicate;
 
 /**
  * RFC-011 + RFC-032: Hybrid retrieval service.
@@ -211,6 +213,156 @@ public class HybridRetriever {
 
     // ==================== Internal methods ====================
 
+    record ScopedSearch(Long kbId, String query, Map<Long, WikiPageEntity> headers, List<RankedItem> ranked) {}
+    record ScopedHit(Long pageId, PageSearchResult result) {}
+    record ScopedSemantic(ScopedSearch search, boolean applied, boolean stale) {}
+
+    WikiEmbeddingService.Resolved scopedEmbedding(Long kbId) {
+        return embeddingService.resolveForKb(kbId);
+    }
+
+    ScopedSemantic scopedSemantic(ScopedSearch search, float[] query, String identity, String mode,
+                                   WikiRetrievalDeadline.Scope deadline, Predicate<WikiPageEntity> allowed) {
+        deadline.stage("semantic_candidates", search.kbId());
+        Set<Long> readableRawIds = new HashSet<>();
+        Map<Long, Set<Long>> pageSources = new HashMap<>();
+        for (WikiPageEntity header : search.headers().values()) {
+            deadline.check();
+            if (!allowed.test(header)) continue;
+            Set<Long> sources = sourceRawIds(header.getSourceRawIds());
+            readableRawIds.addAll(sources);
+            pageSources.put(header.getId(), sources);
+        }
+        Map<Long, Float> rawScores = new HashMap<>();
+        boolean stale = false;
+        for (WikiChunkEntity chunk : chunkService.listByKbId(search.kbId())) {
+            deadline.check();
+            if (!search.kbId().equals(chunk.getKbId()) || !readableRawIds.contains(chunk.getRawId())) continue;
+            float[] vector = decodeVector(chunk.getEmbedding());
+            if (!WikiEmbeddingIdentity.compatible(identity, query, chunk.getEmbeddingIdentity(),
+                    chunk.getEmbeddingDimensions(), vector, chunk.getEmbeddingSourceHash(),
+                    embeddingService.currentChunkSourceHash(chunk))) {
+                stale = true;
+                continue;
+            }
+            rawScores.merge(chunk.getRawId(), WikiEmbeddingService.cosine(query, vector), Math::max);
+        }
+        Map<Long, Double> scores = new HashMap<>();
+        for (WikiPageEntity header : search.headers().values()) {
+            deadline.check();
+            if (!allowed.test(header)) continue;
+            WikiPageEntity page = pageService.getById(header.getId());
+            if (!allowed.test(page)) continue;
+            if (page.getEmbedding() != null) {
+                float[] vector = decodeVector(page.getEmbedding());
+                if (WikiEmbeddingIdentity.compatible(identity, query, page.getEmbeddingIdentity(),
+                        page.getEmbeddingDimensions(), vector, page.getEmbeddingSourceHash(),
+                        embeddingService.currentPageSourceHash(page))) {
+                    scores.put(page.getId(), (double) WikiEmbeddingService.cosine(query, vector));
+                } else {
+                    stale = true;
+                }
+            }
+            for (Long rawId : pageSources.getOrDefault(page.getId(), Set.of())) {
+                Float score = rawScores.get(rawId);
+                if (score != null) scores.merge(page.getId(), score.doubleValue(), Math::max);
+            }
+        }
+        List<RankedItem> semantic = scores.entrySet().stream()
+                .filter(entry -> Double.isFinite(entry.getValue()))
+                .sorted(Map.Entry.<Long, Double>comparingByValue().reversed().thenComparing(Map.Entry::getKey))
+                .map(entry -> new RankedItem(entry.getKey(), entry.getValue(), List.of("semantic"))).toList();
+        deadline.check();
+        List<RankedItem> ranked = semantic.isEmpty() ? search.ranked()
+                : "semantic".equals(mode) ? semantic : rrfFuse(semantic, search.ranked(), 60);
+        return new ScopedSemantic(new ScopedSearch(search.kbId(), search.query(), search.headers(), ranked),
+                !semantic.isEmpty(), stale || semantic.isEmpty());
+    }
+
+    private static float[] decodeVector(byte[] bytes) {
+        return bytes == null || bytes.length == 0 || bytes.length % Float.BYTES != 0
+                ? null : WikiEmbeddingService.bytesToFloats(bytes);
+    }
+
+    private static Set<Long> sourceRawIds(String value) {
+        if (value == null || value.isBlank()) return Set.of();
+        Set<Long> ids = new HashSet<>();
+        try {
+            for (Object id : JSONUtil.parseArray(value)) ids.add(Long.parseLong(String.valueOf(id)));
+        } catch (RuntimeException invalid) {
+            return Set.of();
+        }
+        return ids;
+    }
+
+    ScopedSearch scopedKeyword(Long kbId, String query, WikiRetrievalDeadline.Scope deadline,
+                                Predicate<WikiPageEntity> allowed) {
+        deadline.stage("keyword_candidates", kbId);
+        deadline.check();
+        Map<Long, WikiPageEntity> headers = new LinkedHashMap<>();
+        for (WikiPageEntity header : pageMapper.selectCandidateHeaders(kbId)) {
+            deadline.check();
+            if (kbId.equals(header.getKbId()) && allowed.test(header)) headers.put(header.getId(), header);
+        }
+        if (headers.isEmpty() || query == null || query.isBlank()) {
+            return new ScopedSearch(kbId, query, headers, List.of());
+        }
+        String kw = "%" + query.toLowerCase(Locale.ROOT).replace("\\", "\\\\")
+                .replace("%", "\\%").replace("_", "\\_") + "%";
+        List<Long> ids = new ArrayList<>(headers.keySet());
+        List<Long> fast = pageMapper.searchScopedFastIds(kbId, kw, ids, ids.size());
+        deadline.check();
+        List<RankedItem> ranked = new ArrayList<>();
+        for (Long id : fast) {
+            deadline.check();
+            if (headers.containsKey(id)) ranked.add(new RankedItem(id, 1.0 / (ranked.size() + 1), List.of("title")));
+        }
+        if (fast.size() < ids.size()) {
+            for (Long id : pageMapper.searchScopedContentIds(kbId, kw, ids, fast, ids.size() - fast.size())) {
+                deadline.check();
+                if (headers.containsKey(id) && !fast.contains(id)) {
+                    ranked.add(new RankedItem(id, 1.0 / (ranked.size() + 1), List.of("content")));
+                }
+            }
+        }
+        return new ScopedSearch(kbId, query, headers, ranked);
+    }
+
+    WikiPageEntity scopedPage(Long pageId) {
+        return pageService.getById(pageId);
+    }
+
+    List<ScopedHit> scopedResults(ScopedSearch search, int topK, WikiRetrievalDeadline.Scope deadline,
+                                 Predicate<WikiPageEntity> allowed) {
+        deadline.stage("excerpts", search.kbId());
+        List<ScopedHit> results = new ArrayList<>();
+        List<RankedItem> expanded = applyRelationBoost(search.ranked(), search.kbId(), topK,
+                page -> search.headers().containsKey(page.getId()) && allowed.test(page), deadline);
+        List<RankedItem> ordered = expanded.stream().sorted(Comparator.comparingDouble(RankedItem::score).reversed()
+                .thenComparing(RankedItem::pageId)).toList();
+        deadline.check();
+        for (RankedItem ranked : ordered) {
+            deadline.check();
+            WikiPageEntity header = search.headers().get(ranked.pageId());
+            if (header == null || !allowed.test(header)) continue;
+            WikiPageEntity page = pageService.getById(ranked.pageId());
+            if (!allowed.test(page)) continue;
+            String content = page.getContent();
+            String snippet = content == null ? page.getSummary() : SnippetExtractor.extract(content, search.query());
+            deadline.check();
+            List<ImageRef> images = content == null ? List.of() : contentNormalizer.extractImageRefs(content);
+            deadline.check();
+            if (!allowed.test(page)) continue;
+            PageSearchResult result = new PageSearchResult(page.getSlug(), page.getTitle(), page.getSummary(),
+                    snippet, ranked.matchedBy(), buildReason(new WikiPageLite(page.getId(), page.getSlug(),
+                    page.getTitle(), page.getSummary(), page.getPageType()), ranked.matchedBy(), search.query()),
+                    ranked.score(), images.stream().limit(MAX_IMAGE_REFS_PER_HIT).toList());
+            results.add(new ScopedHit(page.getId(), result));
+            if (results.size() >= topK) break;
+        }
+        return results;
+    }
+
     /** Semantic search: chunk cosine → aggregate to page level, then merged
      *  with direct page-level cosine when a page has its own embedding.
      *  The page-level signal covers synthesis pages whose vocabulary doesn't
@@ -318,6 +470,12 @@ public class HybridRetriever {
      * constant when {@code mate.wiki.use-normalized-relation-boost} is on.
      */
     private List<RankedItem> applyRelationBoost(List<RankedItem> hits, Long kbId, int topK) {
+        return applyRelationBoost(hits, kbId, topK, null, null);
+    }
+
+    private List<RankedItem> applyRelationBoost(List<RankedItem> hits, Long kbId, int topK,
+                                               Predicate<WikiPageEntity> allowed,
+                                               WikiRetrievalDeadline.Scope deadline) {
         if (relationService == null || hits.isEmpty()) return hits;
 
         List<Long> seedIds = hits.stream().limit(3).map(h -> h.pageId).toList();
@@ -329,6 +487,11 @@ public class HybridRetriever {
         Map<Long, RelationReasonRecord> reasonMap = new HashMap<>();
 
         for (Long seedId : seedIds) {
+            if (deadline != null) {
+                deadline.check();
+                WikiPageEntity seedPage = pageService.getById(seedId);
+                if (seedPage == null || !allowed.test(seedPage)) continue;
+            }
             List<WikiPageLite> seedLites = pageMapper.selectBatchLite(List.of(seedId));
             if (seedLites.isEmpty()) continue;
             WikiPageLite seed = seedLites.get(0);
@@ -343,6 +506,10 @@ public class HybridRetriever {
                     .forEach(r -> {
                         WikiPageEntity relPage = pageService.getBySlug(kbId, r.slug());
                         if (relPage == null) return;
+                        if (deadline != null) {
+                            deadline.check();
+                            if (!kbId.equals(relPage.getKbId()) || !allowed.test(relPage)) return;
+                        }
                         rawScoreMap.merge(relPage.getId(), r.score(), Double::sum);
                         // Keep the strongest single seed→neighbor pair as the reason.
                         RelationReasonRecord existing = reasonMap.get(relPage.getId());
@@ -352,6 +519,7 @@ public class HybridRetriever {
                         }
                     });
             } catch (Exception e) {
+                if (deadline != null) throw e;
                 log.debug("[HybridRetriever] Relation boost failed for seed {}: {}", seed.slug(), e.getMessage());
             }
         }

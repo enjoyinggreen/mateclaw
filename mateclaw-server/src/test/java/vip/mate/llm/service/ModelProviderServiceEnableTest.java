@@ -174,6 +174,34 @@ class ModelProviderServiceEnableTest {
     }
 
     @Test
+    void replacementDefaultSkipsEmbeddingAndDisabledChatRows() {
+        when(providerMapper.selectById("openai")).thenReturn(providerEntity("openai", true));
+        ModelConfigEntity current = new ModelConfigEntity();
+        current.setProvider("openai");
+        when(modelConfigService.getDefaultModel()).thenReturn(current);
+        when(providerMapper.selectList(any(LambdaQueryWrapper.class)))
+                .thenReturn(List.of(providerEntity("local", true)));
+        ModelConfigEntity vectors = new ModelConfigEntity();
+        vectors.setModelType("embedding");
+        vectors.setModelName("vectors");
+        vectors.setEnabled(true);
+        ModelConfigEntity disabled = new ModelConfigEntity();
+        disabled.setModelType("chat");
+        disabled.setModelName("disabled");
+        disabled.setEnabled(false);
+        ModelConfigEntity legacy = new ModelConfigEntity();
+        legacy.setModelName("legacy-chat");
+        when(modelConfigService.listModelsByProvider("local"))
+                .thenReturn(List.of(vectors, disabled, legacy));
+
+        EnableResult result = service.setEnabled("openai", false);
+
+        assertTrue(result.defaultSwitched());
+        assertEquals("legacy-chat", result.newDefaultModel());
+        verify(modelConfigService).setDefaultModel("local", "legacy-chat");
+    }
+
+    @Test
     @DisplayName("setEnabled(false) when current default belongs to another provider: no switch")
     void disableLeavesDefaultAlone() {
         ModelProviderEntity disabled = providerEntity("openai", true);

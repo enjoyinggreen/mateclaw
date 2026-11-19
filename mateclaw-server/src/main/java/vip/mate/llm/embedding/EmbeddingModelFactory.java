@@ -5,6 +5,7 @@ import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.embedding.EmbeddingOptions;
 import org.springframework.ai.openai.OpenAiEmbeddingModel;
 import org.springframework.ai.openai.OpenAiEmbeddingOptions;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import vip.mate.exception.MateClawException;
@@ -17,6 +18,7 @@ import vip.mate.llm.model.EmbeddingProtocol;
 import vip.mate.llm.model.ModelConfigEntity;
 import vip.mate.llm.model.ModelProviderEntity;
 import vip.mate.llm.service.ModelProviderService;
+import vip.mate.llm.event.ModelConfigChangedEvent;
 
 import java.net.http.HttpClient;
 import java.util.Map;
@@ -42,6 +44,27 @@ public class EmbeddingModelFactory {
     }
     public void evict(Long id) { if (id != null) cache.remove(id); }
     public void evictAll() { cache.clear(); }
+
+    @EventListener(ModelConfigChangedEvent.class)
+    public void onModelConfigChanged(ModelConfigChangedEvent event) {
+        evictAll();
+    }
+
+    public String baseUrlFor(ModelConfigEntity config) {
+        ModelProviderEntity provider = providerService.getProviderConfig(config.getProvider());
+        if (resolveEmbeddingProtocol(provider.getChatModel()) == EmbeddingProtocol.DASHSCOPE_EMBEDDING) {
+            return StringUtils.hasText(provider.getBaseUrl()) ? provider.getBaseUrl() : properties.getBaseUrl();
+        }
+        return compatibleBaseUrl(provider.getBaseUrl());
+    }
+
+    private static String compatibleBaseUrl(String url) {
+        if (!StringUtils.hasText(url)) throw new MateClawException("err.embedding.openai_baseurl_missing",
+                "Provider Base URL is not configured");
+        url = url.trim();
+        while (url.endsWith("/")) url = url.substring(0, url.length() - 1);
+        return VERSION_SUFFIX.matcher(url).matches() ? url : url + "/v1";
+    }
 
     static EmbeddingProtocol resolveEmbeddingProtocol(String chatModel) {
         return chatModel != null && "DashScopeChatModel".equalsIgnoreCase(chatModel.trim())
@@ -87,9 +110,7 @@ public class EmbeddingModelFactory {
         String url = provider.getBaseUrl();
         if (!StringUtils.hasText(url)) throw new MateClawException("err.embedding.openai_baseurl_missing",
                 "Provider Base URL 未配置: " + provider.getProviderId());
-        url = url.trim();
-        while (url.endsWith("/")) url = url.substring(0, url.length() - 1);
-        if (!VERSION_SUFFIX.matcher(url).matches()) url += "/v1";
+        url = compatibleBaseUrl(url);
         // The SDK's empty-string API-key mode omits Authorization for keyless local providers.
         OpenAiEmbeddingOptions options = OpenAiEmbeddingOptions.builder().model(config.getModelName())
                 .baseUrl(url).apiKey(usableKey ? key.trim() : "").dimensions(dimension)

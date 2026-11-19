@@ -144,4 +144,18 @@ class ModelConfigServiceDefaultModelTest {
         ModelConfigEntity result = service.getDefaultModel();
         assertEquals("dashscope", result.getProvider());
     }
+
+    @Test
+    void embeddingDefaultRejectedBeforeClearingCurrentChatDefault() {
+        ModelConfigEntity embedding = chatModel("local", "embedding-alias", false);
+        embedding.setId(99L);
+        embedding.setModelType("embedding");
+        when(modelConfigMapper.selectById(99L)).thenReturn(embedding);
+
+        assertThrows(MateClawException.class, () -> service.setDefaultModel(99L));
+
+        verify(modelConfigMapper, never()).selectList(any());
+        verify(modelConfigMapper, never()).updateById(any(ModelConfigEntity.class));
+        verifyNoInteractions(eventPublisher);
+    }
 }

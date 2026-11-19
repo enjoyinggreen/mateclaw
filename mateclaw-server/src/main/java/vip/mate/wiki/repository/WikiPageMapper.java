@@ -18,6 +18,25 @@ import java.util.List;
 @Mapper
 public interface WikiPageMapper extends BaseMapper<WikiPageEntity> {
 
+    @Select("SELECT id, kb_id, slug, page_type, source_raw_ids FROM mate_wiki_page " +
+            "WHERE kb_id = #{kbId} AND deleted = 0 AND archived = 0 ORDER BY id")
+    List<WikiPageEntity> selectCandidateHeaders(@Param("kbId") Long kbId);
+
+    @Select("<script>SELECT id FROM mate_wiki_page WHERE kb_id = #{kbId} AND deleted = 0 AND archived = 0 " +
+            "AND id IN <foreach collection='allowedIds' item='id' open='(' separator=',' close=')'>#{id}</foreach> " +
+            "AND (LOWER(title) LIKE #{kw} OR LOWER(summary) LIKE #{kw}) ORDER BY id LIMIT #{limit}</script>")
+    List<Long> searchScopedFastIds(@Param("kbId") Long kbId, @Param("kw") String kw,
+                                   @Param("allowedIds") List<Long> allowedIds, @Param("limit") int limit);
+
+    @Select("<script>SELECT id FROM mate_wiki_page WHERE kb_id = #{kbId} AND deleted = 0 AND archived = 0 " +
+            "AND id IN <foreach collection='allowedIds' item='id' open='(' separator=',' close=')'>#{id}</foreach> " +
+            "<if test='excludeIds != null and !excludeIds.isEmpty()'>AND id NOT IN " +
+            "<foreach collection='excludeIds' item='id' open='(' separator=',' close=')'>#{id}</foreach></if> " +
+            "AND LOWER(content) LIKE #{kw} ORDER BY id LIMIT #{limit}</script>")
+    List<Long> searchScopedContentIds(@Param("kbId") Long kbId, @Param("kw") String kw,
+                                      @Param("allowedIds") List<Long> allowedIds,
+                                      @Param("excludeIds") List<Long> excludeIds, @Param("limit") int limit);
+
     /**
      * DB keyword search (H2 + MySQL compatible LIKE).
      * Does not SELECT content CLOB to avoid loading large blobs into Java heap.

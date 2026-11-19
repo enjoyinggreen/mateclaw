@@ -200,6 +200,9 @@ public class ModelConfigService {
         return modelConfigMapper.selectOne(new LambdaQueryWrapper<ModelConfigEntity>()
                 .eq(ModelConfigEntity::getProvider, providerId)
                 .eq(ModelConfigEntity::getIsDefault, true)
+                .eq(ModelConfigEntity::getEnabled, true)
+                .and(w -> w.isNull(ModelConfigEntity::getModelType)
+                        .or().eq(ModelConfigEntity::getModelType, "chat"))
                 .last("LIMIT 1"));
     }
 
@@ -224,7 +227,8 @@ public class ModelConfigService {
         return modelConfigMapper.selectOne(new LambdaQueryWrapper<ModelConfigEntity>()
                 .eq(ModelConfigEntity::getProvider, providerId)
                 .eq(ModelConfigEntity::getEnabled, true)
-                .eq(ModelConfigEntity::getModelType, "chat")
+                .and(w -> w.isNull(ModelConfigEntity::getModelType)
+                        .or().eq(ModelConfigEntity::getModelType, "chat"))
                 .orderByAsc(ModelConfigEntity::getId)
                 .last("LIMIT 1"));
     }
@@ -251,6 +255,12 @@ public class ModelConfigService {
 
     public ModelConfigEntity updateModel(ModelConfigEntity entity) {
         ModelConfigEntity existing = getModel(entity.getId());
+        if (entity.getModelType() == null) {
+            entity.setModelType(existing.getModelType());
+        }
+        if (Boolean.TRUE.equals(existing.getIsDefault()) && !isChatModel(entity)) {
+            throw new MateClawException("err.llm.only_chat_default", "Only chat models can be set as default");
+        }
         validateModel(entity, existing.getId());
         if (Boolean.TRUE.equals(entity.getIsDefault())) {
             clearDefaultFlag();
@@ -354,6 +364,7 @@ public class ModelConfigService {
 
     public ModelConfigEntity setDefaultModel(Long id) {
         ModelConfigEntity entity = getModel(id);
+        requireChatModel(entity);
         if (!Boolean.TRUE.equals(entity.getEnabled())) {
             throw new MateClawException("err.llm.only_enabled_default", "只有启用状态的模型才能设为默认");
         }
@@ -372,6 +383,7 @@ public class ModelConfigService {
         if (entity == null) {
             throw new MateClawException("err.llm.model_not_found", "模型不存在: " + providerId + "/" + modelName);
         }
+        requireChatModel(entity);
         if (!Boolean.TRUE.equals(entity.getEnabled())) {
             // Auto-enable when setting as default (e.g. local Ollama models)
             entity.setEnabled(true);
@@ -388,6 +400,8 @@ public class ModelConfigService {
             ModelConfigEntity entity = modelConfigMapper.selectOne(new LambdaQueryWrapper<ModelConfigEntity>()
                     .eq(ModelConfigEntity::getModelName, agentModelName)
                     .eq(ModelConfigEntity::getEnabled, true)
+                    .and(w -> w.isNull(ModelConfigEntity::getModelType)
+                            .or().eq(ModelConfigEntity::getModelType, "chat"))
                     .last("LIMIT 1"));
             if (entity != null) {
                 return entity;
@@ -411,10 +425,31 @@ public class ModelConfigService {
                 .eq(ModelConfigEntity::getProvider, provider)
                 .eq(ModelConfigEntity::getModelName, modelName)
                 .eq(ModelConfigEntity::getEnabled, true)
+                .and(w -> w.isNull(ModelConfigEntity::getModelType)
+                        .or().eq(ModelConfigEntity::getModelType, "chat"))
                 .last("LIMIT 1"));
     }
 
+    static boolean isChatModel(ModelConfigEntity entity) {
+        return entity.getModelType() == null || "chat".equals(entity.getModelType());
+    }
+
+    private static void requireChatModel(ModelConfigEntity entity) {
+        if (!isChatModel(entity)) {
+            throw new MateClawException("err.llm.only_chat_default", "Only chat models can be set as default");
+        }
+    }
+
     private void validateModel(ModelConfigEntity entity, Long currentId) {
+        if (Boolean.TRUE.equals(entity.getIsDefault())) {
+            requireChatModel(entity);
+        }
+        if (entity.getEmbeddingFamily() != null
+                && (!"embedding".equals(entity.getModelType())
+                || !List.of("generic", "qwen3").contains(entity.getEmbeddingFamily()))) {
+            throw new MateClawException("err.llm.invalid_embedding_family",
+                    "Embedding family must be generic or qwen3 and only applies to embedding models");
+        }
         if (!StringUtils.hasText(entity.getName())) {
             throw new MateClawException("err.llm.name_required", "模型名称不能为空");
         }
@@ -447,12 +482,16 @@ public class ModelConfigService {
     private void ensureDefaultExists() {
         long defaultCount = modelConfigMapper.selectCount(new LambdaQueryWrapper<ModelConfigEntity>()
                 .eq(ModelConfigEntity::getIsDefault, true)
-                .eq(ModelConfigEntity::getEnabled, true));
+                .eq(ModelConfigEntity::getEnabled, true)
+                .and(w -> w.isNull(ModelConfigEntity::getModelType)
+                        .or().eq(ModelConfigEntity::getModelType, "chat")));
         if (defaultCount > 0) {
             return;
         }
         ModelConfigEntity firstEnabled = modelConfigMapper.selectOne(new LambdaQueryWrapper<ModelConfigEntity>()
                 .eq(ModelConfigEntity::getEnabled, true)
+                .and(w -> w.isNull(ModelConfigEntity::getModelType)
+                        .or().eq(ModelConfigEntity::getModelType, "chat"))
                 .orderByAsc(ModelConfigEntity::getName)
                 .last("LIMIT 1"));
         if (firstEnabled != null) {

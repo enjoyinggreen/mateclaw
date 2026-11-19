@@ -10,6 +10,7 @@ import org.springframework.ai.embedding.EmbeddingRequest;
 import org.springframework.ai.embedding.EmbeddingResponse;
 import org.springframework.stereotype.Service;
 import vip.mate.llm.embedding.EmbeddingModelFactory;
+import vip.mate.llm.chatmodel.ProviderGenerateKwargs;
 import vip.mate.llm.model.ModelConfigEntity;
 import vip.mate.llm.service.ModelConfigService;
 import vip.mate.system.model.SystemSettingEntity;
@@ -151,7 +152,7 @@ public class WikiEmbeddingService {
             if (kb != null && kb.getEmbeddingModelId() != null) {
                 ModelConfigEntity model = safeGetModel(kb.getEmbeddingModelId());
                 if (isUsable(model)) {
-                    return new Resolved(factory.build(model), model.getModelName());
+                    return resolved(model);
                 }
                 log.warn("[WikiEmbedding] KB {} bound embedding model {} is unusable, falling back",
                         kbId, kb.getEmbeddingModelId());
@@ -166,7 +167,7 @@ public class WikiEmbeddingService {
             ModelConfigEntity model = safeGetModel(defaultId);
             if (isUsable(model)) {
                 try {
-                    return new Resolved(factory.build(model), model.getModelName());
+                    return resolved(model);
                 } catch (Exception e) {
                     log.warn("[WikiEmbedding] System default embedding model {} build failed: {}", defaultId, e.getMessage());
                 }
@@ -179,7 +180,7 @@ public class WikiEmbeddingService {
         ModelConfigEntity anyEnabled = modelConfigService.findFirstEnabledEmbedding();
         if (isUsable(anyEnabled)) {
             try {
-                return new Resolved(factory.build(anyEnabled), anyEnabled.getModelName());
+                return resolved(anyEnabled);
             } catch (Exception e) {
                 log.warn("[WikiEmbedding] Fallback embedding model {} build failed: {}", anyEnabled.getId(), e.getMessage());
             }
@@ -701,18 +702,50 @@ public class WikiEmbeddingService {
     /** 余弦相似度 */
     public static float cosine(float[] a, float[] b) {
         if (a.length != b.length) return 0f;
-        float dot = 0, normA = 0, normB = 0;
+        double dot = 0, normA = 0, normB = 0;
         for (int i = 0; i < a.length; i++) {
-            dot += a[i] * b[i];
-            normA += a[i] * a[i];
-            normB += b[i] * b[i];
+            dot += (double) a[i] * b[i];
+            normA += (double) a[i] * a[i];
+            normB += (double) b[i] * b[i];
         }
-        float denom = (float) (Math.sqrt(normA) * Math.sqrt(normB));
-        return denom == 0 ? 0f : dot / denom;
+        double denom = Math.sqrt(normA) * Math.sqrt(normB);
+        return denom == 0 ? 0f : (float) (dot / denom);
     }
 
     /** 解析结果 DTO */
-    public record Resolved(EmbeddingModel model, String modelName) {}
+    public record Resolved(EmbeddingModel model, String modelName, Long modelConfigId, String identity, String providerId) {
+        public Resolved(EmbeddingModel model, String modelName) {
+            this(model, modelName, null, null, null);
+        }
+
+        public Resolved(EmbeddingModel model, String modelName, Long modelConfigId, String identity) {
+            this(model, modelName, modelConfigId, identity, null);
+        }
+    }
+
+    private Resolved resolved(ModelConfigEntity model) {
+        var provider = modelProviderService.getProviderConfig(model.getProvider());
+        Integer dimensions = ProviderGenerateKwargs.resolveIntegerOption("dimensions", null,
+                modelProviderService.readProviderGenerateKwargs(provider));
+        String identity = WikiEmbeddingIdentity.of(model.getProvider(), factory.baseUrlFor(model),
+                model.getModelName(), dimensions, currentInputVersion(), model.getEmbeddingFamily());
+        return new Resolved(factory.build(model), model.getModelName(), model.getId(), identity, model.getProvider());
+    }
+
+    public String currentPageSourceHash(WikiPageEntity page) {
+        if (page == null) return null;
+        String input = buildPageEmbeddingInput(page);
+        int maxChars = Math.max(500, properties.getEmbeddingMaxChars());
+        if (input.length() > maxChars) input = input.substring(0, maxChars);
+        return WikiEmbeddingIdentity.sourceHash(input);
+    }
+
+    public String currentChunkSourceHash(WikiChunkEntity chunk) {
+        if (chunk == null || chunk.getKbId() == null || chunk.getRawId() == null) return null;
+        var raw = rawMaterialMapper.selectById(chunk.getRawId());
+        if (raw == null || !chunk.getKbId().equals(raw.getKbId())) return null;
+        return WikiEmbeddingIdentity.sourceHash(inputBuilder.build(chunk, id -> raw.getTitle()));
+    }
 
     /**
      * 暴露 factory 给外部（如测试连通性 API）

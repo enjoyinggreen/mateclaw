@@ -60,6 +60,12 @@ public class WikiChunkEntity {
      */
     private String embeddingTextVersion;
 
+    private String embeddingIdentity;
+
+    private Integer embeddingDimensions;
+
+    private String embeddingSourceHash;
+
     /** RFC-051: source page number (PDF/PPTX) when known; null otherwise. */
     private Integer pageNumber;
 

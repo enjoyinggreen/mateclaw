@@ -133,6 +133,12 @@ public class WikiPageEntity {
     /** Input-format version for {@link #embedding}; bumped when the embedding builder changes. */
     private String embeddingTextVersion;
 
+    private String embeddingIdentity;
+
+    private Integer embeddingDimensions;
+
+    private String embeddingSourceHash;
+
     /**
      * JSON array of outlink targets present in {@link #content} but missing
      * from the active KB slug set. Empty array = scanned, all targets resolve;

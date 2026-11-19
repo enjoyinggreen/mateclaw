@@ -80,7 +80,7 @@
         <maven-surefire-plugin.version>3.5.5</maven-surefire-plugin.version>
         <flatten-maven-plugin.version>1.7.3</flatten-maven-plugin.version>
         <!-- GitHub Copilot SDK -->
-        <copilot-sdk-java.version>1.0.14-preview.1</copilot-sdk-java.version>
+        <copilot-sdk-java.version>1.0.33</copilot-sdk-java.version>
     </properties>
 
     <dependencyManagement>

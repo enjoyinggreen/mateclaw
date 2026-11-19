@@ -1,0 +1,86 @@
+spec: 002-wiki-embedding-reranker
+status: awaiting_review
+current_phase: 2
+execution:
+  method: inline
+  workspace: /Users/Gang.Jin/AiAssistant/copilotclaw
+  branch: feature/copilot_runtime
+  isolation: user_approved_in_place
+  base_commit: 90af3f14202c6eaaf07740de9c08f47eda7c483e
+  ledger: .superpowers/sdd/tasks/progress.md
+  benchmark: /Users/Gang.Jin/.copilot/session-state/aa5cdf06-57df-4256-a39b-3c66ff35b54e/files/wiki-002-benchmark-v1.json
+  benchmark_status: approved_and_frozen
+  benchmark_sha256: bbbecadd521b8027daddc9bb79fbde5127cc725ad8b6dc0804ed750a0523b0a5
+  benchmark_approval: /Users/Gang.Jin/.copilot/session-state/aa5cdf06-57df-4256-a39b-3c66ff35b54e/files/wiki-002-benchmark-approval.json
+  checkpoint: T006_scoped_retrieval_awaiting_human_review
+  foundation_review: one_important_finding_reproduced_fixed_and_regression_verified
+  foundation_tests: 680_run_679_passed_1_native_dialect_gate_skipped
+  foundation_focused_tests: 44_passed
+  foundation_tests_log: .superpowers/sdd/tasks/t006-reviewed-final.log
+  foundation_human_review_approved: false
+  t003_migration_design_approved: true
+  t003_tests: 636_run_635_passed_1_native_dialect_gate_skipped
+  native_dialect_validation: pending_separate_authorization
+  revised_design_approved: true
+  active_tasks: 22
+  completed_active_tasks: 5
+  deferred_tasks: 4
+  benchmark_applicability: SC-002_SC-004_SC-007_active_SC-003_deferred_bytes_unchanged
+  deferred_scope: omlx_wiki_reranking
+  scope_changed_at: "2026-10-30"
+  live_requests_authorized: false
+phases:
+  - phase: 1
+    name: Setup
+    status: complete
+    tasks:
+      T001: complete
+  - phase: 2
+    name: Foundational
+    status: awaiting_review
+    tasks:
+      T002: complete
+      T003: complete
+      T004: complete
+      T005: complete
+      T006: awaiting_review
+  - phase: 3
+    name: User Story 1
+    status: pending
+    tasks:
+      T007: pending
+      T008: pending
+      T009: pending
+      T010: pending
+      T011: pending
+      T012: pending
+      T013: pending
+      T014: pending
+      T015: pending
+  - phase: 4
+    name: User Story 3
+    status: pending
+    tasks:
+      T016: pending
+      T017: pending
+      T018: pending
+      T019: pending
+  - phase: 5
+    name: User Story 2 (deferred, no executable tasks)
+    status: deferred
+    tasks:
+      T020: deferred
+      T021: deferred
+      T022: deferred
+      T023: deferred
+  - phase: 6
+    name: User Story 4
+    status: pending
+    tasks:
+      T024: pending
+  - phase: 7
+    name: Polish and Cross-Cutting Concerns
+    status: pending
+    tasks:
+      T025: pending
+      T026: pending
