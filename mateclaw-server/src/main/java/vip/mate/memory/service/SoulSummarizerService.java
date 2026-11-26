@@ -104,7 +104,7 @@ public class SoulSummarizerService {
                 Output ONLY the new SOUL.md content (no fences, no explanation).
                 """, currentSoul, profileContent, memoryContent);
 
-        ChatModel chatModel = buildChatModel();
+        ChatModel chatModel = buildChatModel(agentId);
         Prompt prompt = new Prompt(List.of(
                 new SystemMessage(systemPrompt),
                 new UserMessage(userPrompt)
@@ -120,9 +120,9 @@ public class SoulSummarizerService {
         }
     }
 
-    private ChatModel buildChatModel() {
+    private ChatModel buildChatModel(Long agentId) {
         ModelConfigEntity defaultModel = modelConfigService.getDefaultModel();
-        return agentGraphBuilder.buildRuntimeChatModel(defaultModel);
+        return AgentGraphBuilder.scopeCopilotToAgent(agentGraphBuilder.buildRuntimeChatModel(defaultModel), agentId);
     }
 
     private String readSafe(Long agentId, String filename) {

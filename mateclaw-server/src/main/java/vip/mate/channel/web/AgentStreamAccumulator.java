@@ -288,7 +288,7 @@ public final class AgentStreamAccumulator {
                 ensurePlanStepCapacity(index + 1);
                 Map<String, Object> stepResult = new LinkedHashMap<>();
                 stepResult.put("result", data.getOrDefault("result", ""));
-                stepResult.put("status", "completed");
+                stepResult.put("status", "failed".equals(data.get("status")) ? "failed" : "completed");
                 planStepResults.set(index, stepResult);
             }
         } else if ("browser_action".equals(eventType)) {

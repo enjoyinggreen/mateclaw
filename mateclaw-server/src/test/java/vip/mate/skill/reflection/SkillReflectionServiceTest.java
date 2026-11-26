@@ -140,6 +140,20 @@ class SkillReflectionServiceTest {
     }
 
     @Test
+    void reflectionUsesAgentScopedCopilotSession() {
+        properties.setReviewTurnInterval(8);
+        properties.setMinAssistantTurns(2);
+        when(conversationService.listMessages("conv-1")).thenReturn(transcriptWithTurns(3));
+        var copilot = mock(vip.mate.llm.chatmodel.CopilotChatModel.class);
+        when(agentGraphBuilder.buildRuntimeChatModel(any())).thenReturn(copilot);
+        org.mockito.Mockito.lenient().when(copilot.forAgent(1L)).thenReturn(copilot);
+        when(copilot.call(any(Prompt.class))).thenReturn(
+                new ChatResponse(List.of(new Generation(new AssistantMessage("[]")))));
+        service.maybeReflect(1L, "conv-1", 8);
+        verify(copilot).forAgent(1L);
+    }
+
+    @Test
     @DisplayName("delete actions are ignored — reflection only creates/improves")
     void ignoresDelete() {
         properties.setReviewTurnInterval(8);

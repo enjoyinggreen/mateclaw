@@ -5,6 +5,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.context.ApplicationEventPublisher;
 import vip.mate.exception.MateClawException;
+import vip.mate.llm.chatmodel.CopilotRuntimeManager;
 import vip.mate.llm.model.*;
 import vip.mate.llm.repository.ModelProviderMapper;
 import java.util.Map;
@@ -23,7 +24,8 @@ class ProviderGenerateKwargsValidationTest {
     @ParameterizedTest @MethodSource("invalidKwargs")
     void invalidJsonParametersCannotMutateProviderOrPublishChanges(Map<String,Object> kwargs) {
         var mapper = mock(ModelProviderMapper.class); var events = mock(ApplicationEventPublisher.class);
-        var service = new ModelProviderService(mapper,mock(ModelConfigService.class),events,null,null,null,null,null,null);
+        var service = new ModelProviderService(mapper,mock(ModelConfigService.class),events,null,null,null,null,null,null,
+          mock(CopilotRuntimeManager.class));
         var provider = new ModelProviderEntity(); provider.setProviderId("custom"); provider.setApiKey("existing-key");
         provider.setGenerateKwargs("{}"); when(mapper.selectById("custom")).thenReturn(provider);
         var request = new ProviderConfigRequest(); request.setApiKey("replacement"); request.setGenerateKwargs(kwargs);

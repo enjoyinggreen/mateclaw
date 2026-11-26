@@ -107,6 +107,20 @@
             <artifactId>mcp</artifactId>
         </dependency>
 
+        <!-- Copilot SDK client; its version is managed by the root POM. -->
+        <dependency>
+            <groupId>com.microsoft</groupId>
+            <artifactId>copilot-sdk</artifactId>
+        </dependency>
+        <!-- The runtime artifact is classifier-specific and follows the managed SDK version. -->
+        <dependency>
+            <groupId>com.microsoft</groupId>
+            <artifactId>copilot-sdk-runtime</artifactId>
+            <version>2.0.1</version>
+            <classifier>${copilot.native.classifier}</classifier>
+            <scope>runtime</scope>
+        </dependency>
+
         <!-- ===== H2 embedded database (development) ===== -->
         <dependency>
             <groupId>com.h2database</groupId>
@@ -563,6 +577,110 @@
                     <scope>runtime</scope>
                 </dependency>
             </dependencies>
+        </profile>
+        <profile>
+            <id>copilot-native-linux-x64</id>
+            <activation>
+                <os>
+                    <name>Linux</name>
+                    <arch>amd64</arch>
+                </os>
+            </activation>
+            <properties>
+                <copilot.native.classifier>linux-x64</copilot.native.classifier>
+            </properties>
+        </profile>
+        <profile>
+            <id>copilot-native-linux-arm64</id>
+            <activation>
+                <os>
+                    <name>Linux</name>
+                    <arch>aarch64</arch>
+                </os>
+            </activation>
+            <properties>
+                <copilot.native.classifier>linux-arm64</copilot.native.classifier>
+            </properties>
+        </profile>
+        <profile>
+            <id>copilot-native-linuxmusl-x64</id>
+            <activation>
+                <os>
+                    <name>Linux</name>
+                    <arch>amd64</arch>
+                </os>
+                <property>
+                    <name>copilot.native.libc</name>
+                    <value>musl</value>
+                </property>
+            </activation>
+            <properties>
+                <copilot.native.classifier>linuxmusl-x64</copilot.native.classifier>
+            </properties>
+        </profile>
+        <profile>
+            <id>copilot-native-linuxmusl-arm64</id>
+            <activation>
+                <os>
+                    <name>Linux</name>
+                    <arch>aarch64</arch>
+                </os>
+                <property>
+                    <name>copilot.native.libc</name>
+                    <value>musl</value>
+                </property>
+            </activation>
+            <properties>
+                <copilot.native.classifier>linuxmusl-arm64</copilot.native.classifier>
+            </properties>
+        </profile>
+        <profile>
+            <id>copilot-native-windows-x64</id>
+            <activation>
+                <os>
+                    <family>Windows</family>
+                    <arch>amd64</arch>
+                </os>
+            </activation>
+            <properties>
+                <copilot.native.classifier>win32-x64</copilot.native.classifier>
+            </properties>
+        </profile>
+        <profile>
+            <id>copilot-native-windows-arm64</id>
+            <activation>
+                <os>
+                    <family>Windows</family>
+                    <arch>aarch64</arch>
+                </os>
+            </activation>
+            <properties>
+                <copilot.native.classifier>win32-arm64</copilot.native.classifier>
+            </properties>
+        </profile>
+        <profile>
+            <id>copilot-native-darwin-x64</id>
+            <activation>
+                <os>
+                    <family>mac</family>
+                    <arch>x86_64</arch>
+                </os>
+            </activation>
+            <properties>
+                <copilot.native.classifier>darwin-x64</copilot.native.classifier>
+            </properties>
+        </profile>
+        <profile>
+            <id>copilot-native-darwin-arm64</id>
+            <activation>
+                <os>
+                    <family>mac</family>
+                    <arch>aarch64</arch>
+                </os>
+            </activation>
+            <properties>
+                <copilot.native.classifier>darwin-arm64</copilot.native.classifier>
+            </properties>
         </profile>
     </profiles>
 </project>

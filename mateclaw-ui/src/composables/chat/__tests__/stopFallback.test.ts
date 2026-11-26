@@ -39,6 +39,20 @@ describe('useChat stop fallback', () => {
     vi.useRealTimers()
   })
 
+  it('preserves failed plan-step status instead of completing the interrupted step', async () => {
+    const chat = useChat({ baseUrl: '' })
+    await chat.sendMessage('query', { conversationId: 'conv-plan', agentId: 'agent-1' })
+    streamMock.handlers.get('plan_created')?.forEach(handler => handler({
+      planId: 42, steps: ['query data', 'summarize'],
+    }))
+    streamMock.handlers.get('plan_step_completed')?.forEach(handler => handler({
+      index: 0, result: 'interrupted', status: 'failed',
+    }))
+    expect(chat.messages.value.at(-1)?.metadata?.plan?.stepResults?.[0]).toEqual({
+      result: 'interrupted', status: 'failed',
+    })
+  })
+
   it('preserves incomplete finish metadata live and reports incomplete to title consumers', async () => {
     const onStreamEnd = vi.fn()
     const chat = useChat({ baseUrl: '', onStreamEnd })

@@ -9,6 +9,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import vip.mate.exception.MateClawException;
 import vip.mate.llm.anthropic.oauth.ClaudeCodeOAuthService;
+import vip.mate.llm.chatmodel.CopilotRuntimeManager;
 import vip.mate.llm.event.ModelConfigChangedEvent;
 import vip.mate.llm.failover.AvailableProviderPool;
 import vip.mate.llm.failover.ProviderHealthProperties;
@@ -57,6 +58,7 @@ class ModelProviderServiceEnableTest {
     private ModelConfigService modelConfigService;
     private ApplicationEventPublisher eventPublisher;
     private ObjectProvider<ClaudeCodeOAuthService> claudeCodeOAuthProvider;
+    private CopilotRuntimeManager copilotRuntimeManager;
     private AvailableProviderPool pool;
     private ProviderHealthTracker healthTracker;
     private ProviderInitProbe initProbe;
@@ -71,6 +73,7 @@ class ModelProviderServiceEnableTest {
         modelConfigService = mock(ModelConfigService.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
         claudeCodeOAuthProvider = mock(ObjectProvider.class);
+        copilotRuntimeManager = mock(CopilotRuntimeManager.class);
         when(claudeCodeOAuthProvider.getIfAvailable()).thenReturn(null);
         pool = new AvailableProviderPool();
         healthTracker = new ProviderHealthTracker(new ProviderHealthProperties());
@@ -81,7 +84,7 @@ class ModelProviderServiceEnableTest {
         service = new ModelProviderService(providerMapper, modelConfigService, eventPublisher,
                 claudeCodeOAuthProvider, pool, healthTracker, initProbeProvider,
                 new ModelContextWindowResolver(List.of(), new ContextProbeProperties()),
-                new ConversationWindowProperties());
+                new ConversationWindowProperties(), copilotRuntimeManager);
     }
 
     @Test

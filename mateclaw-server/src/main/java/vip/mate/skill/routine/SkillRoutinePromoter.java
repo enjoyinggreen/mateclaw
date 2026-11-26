@@ -129,7 +129,7 @@ public class SkillRoutinePromoter {
                     .replace("{request}", candidate.getRepresentativeText() == null
                             ? candidate.getSignature() : candidate.getRepresentativeText())
                     .replace("{evidence}", evidence);
-            ChatModel chatModel = buildChatModel();
+            ChatModel chatModel = buildChatModel(candidate.getAgentId());
             ChatResponse response = chatModel.call(new Prompt(List.of(
                     new SystemMessage(systemPrompt),
                     new UserMessage(userPrompt))));
@@ -276,7 +276,7 @@ public class SkillRoutinePromoter {
         }
     }
 
-    private ChatModel buildChatModel() {
+    private ChatModel buildChatModel(Long agentId) {
         ModelConfigEntity model = null;
         if (properties.getModelId() != null && !properties.getModelId().isBlank()) {
             try {
@@ -289,7 +289,7 @@ public class SkillRoutinePromoter {
         if (model == null) {
             model = modelConfigService.getDefaultModel();
         }
-        return agentGraphBuilder.buildRuntimeChatModel(model);
+        return AgentGraphBuilder.scopeCopilotToAgent(agentGraphBuilder.buildRuntimeChatModel(model), agentId);
     }
 
     private static String truncate(String s, int maxLen) {

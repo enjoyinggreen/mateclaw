@@ -418,6 +418,12 @@ public class AgentGraphBuilder {
         // too so a stale cached model doesn't silently proceed to a broken API call.
         if (!modelProviderService.isProviderConfigured(provider.getProviderId())) {
             String reason = modelProviderService.getProviderUnavailableReason(provider.getProviderId());
+            if ("copilot".equals(provider.getProviderId())
+                    || ModelProtocol.fromChatModel(provider.getChatModel()) == ModelProtocol.COPILOT_NATIVE) {
+                throw new MateClawException("err.agent.no_configured_model",
+                        "GitHub Copilot runtime is unavailable (" + reason
+                                + "); configure the server-managed runtime credential before selecting it");
+            }
             log.warn("Runtime model {}/{} provider not configured ({}); trying fallback",
                     runtimeModel.getProvider(), runtimeModel.getModelName(), reason);
             ModelConfigEntity fallback = findFirstAvailableChatModel();
@@ -518,7 +524,7 @@ public class AgentGraphBuilder {
                     extensionCatalog, prefixBudgetPlan.extensionCatalogTokens());
         }
 
-        // 当前仅支持 DashScope 和 OpenAI-compatible，其他协议直接拒绝
+        // Reject protocols without a StateGraph-compatible streaming/tool-call adapter.
         if (!supportsStateGraph(protocol)) {
             throw new MateClawException("err.agent.protocol_not_supported", "当前不支持协议 " + protocol.getId()
                     + "，请切换到 DashScope 或 OpenAI-compatible 模型");
@@ -629,7 +635,7 @@ public class AgentGraphBuilder {
     StateGraphReActAgent buildReActAgent(AgentToolSet toolSet, ModelConfigEntity runtimeModel,
                                          int maxIter, Long agentId, SkillCatalogRenderer skillCatalogRenderer,
                                          PrefixBudgetPlan prefixBudgetPlan, Set<String> autoDemotedTools) {
-        ChatModel chatModel = buildRuntimeChatModel(runtimeModel);
+        ChatModel chatModel = scopeCopilotToAgent(buildRuntimeChatModel(runtimeModel), agentId);
         ChatClient chatClient = ChatClient.create(chatModel);
         String reasoningEffort = resolveReasoningEffortForModel(runtimeModel);
         AgentRuntime compiledGraph = buildReActGraph(toolSet, chatModel, maxIter, reasoningEffort,
@@ -663,7 +669,7 @@ public class AgentGraphBuilder {
                                                      int maxIter, Long agentId,
                                                      SkillCatalogRenderer skillCatalogRenderer,
                                                      Set<String> autoDemotedTools) {
-        ChatModel chatModel = buildRuntimeChatModel(runtimeModel);
+        ChatModel chatModel = scopeCopilotToAgent(buildRuntimeChatModel(runtimeModel), agentId);
         ChatClient chatClient = ChatClient.create(chatModel);
         String reasoningEffort = resolveReasoningEffortForModel(runtimeModel);
         AgentRuntime graph = buildPlanExecuteGraph(toolSet, chatModel, maxIter, reasoningEffort,
@@ -986,7 +992,8 @@ public class AgentGraphBuilder {
                 || protocol == ModelProtocol.OPENAI_CHATGPT
                 // Gemini native generateContent — GeminiChatModel exposes the same
                 // streaming + tool-calling surface the StateGraph nodes rely on.
-                || protocol == ModelProtocol.GEMINI_NATIVE;
+                || protocol == ModelProtocol.GEMINI_NATIVE
+                || protocol == ModelProtocol.COPILOT_NATIVE;
     }
 
     // ==================== 模型构建 ====================
@@ -998,6 +1005,11 @@ public class AgentGraphBuilder {
      */
     public ChatModel buildRuntimeChatModel(ModelConfigEntity runtimeModel) {
         return buildRuntimeChatModel(runtimeModel, this.retryTemplate);
+    }
+
+    public static ChatModel scopeCopilotToAgent(ChatModel model, Long agentId) {
+        return agentId != null && model instanceof vip.mate.llm.chatmodel.CopilotChatModel copilot
+                ? copilot.forAgent(agentId) : model;
     }
 
     /**
@@ -1174,7 +1186,8 @@ public class AgentGraphBuilder {
                 continue;
             }
             try {
-                ChatModel m = buildRuntimeChatModel(fallbackConfig, RetryTemplate.builder().maxAttempts(1).build());
+                ChatModel m = scopeCopilotToAgent(
+                        buildRuntimeChatModel(fallbackConfig, RetryTemplate.builder().maxAttempts(1).build()), agentId);
                 chain.add(new vip.mate.llm.failover.FallbackEntry(pid, m));
                 log.info("[LlmFailover] chain[{}] = {}/{}", chain.size(), pid, fallbackConfig.getModelName());
             } catch (Exception e) {

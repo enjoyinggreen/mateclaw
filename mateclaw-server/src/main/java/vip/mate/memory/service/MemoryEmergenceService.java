@@ -127,7 +127,7 @@ public class MemoryEmergenceService {
         // 6. Call LLM
         String llmResponse;
         try {
-            ChatModel chatModel = buildChatModel();
+            ChatModel chatModel = buildChatModel(agentId);
             Prompt prompt = new Prompt(List.of(
                     new SystemMessage(systemPrompt),
                     new UserMessage(userPrompt)
@@ -460,9 +460,9 @@ public class MemoryEmergenceService {
         return s.length() <= maxLen ? s : s.substring(0, maxLen) + "...";
     }
 
-    private ChatModel buildChatModel() {
+    private ChatModel buildChatModel(Long agentId) {
         ModelConfigEntity defaultModel = modelConfigService.getDefaultModel();
-        return agentGraphBuilder.buildRuntimeChatModel(defaultModel);
+        return AgentGraphBuilder.scopeCopilotToAgent(agentGraphBuilder.buildRuntimeChatModel(defaultModel), agentId);
     }
 
     private JsonNode parseJsonResponse(String response) {

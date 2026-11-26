@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, reactive, computed } from 'vue'
-import { Loading, Select, ArrowDown, View } from '@element-plus/icons-vue'
+import { Loading, Select, ArrowDown, View, CircleClose } from '@element-plus/icons-vue'
 import type { PlanMeta } from '@/types'
 import ExecutionDetailDialog from './ExecutionDetailDialog.vue'
 
@@ -19,12 +19,13 @@ const allDone = computed(() =>
   completedCount.value === props.plan.steps.length && !props.isGenerating
 )
 
-type StepStatus = 'pending' | 'running' | 'completed'
+type StepStatus = 'pending' | 'running' | 'completed' | 'failed'
 
 const stepStatuses = computed<StepStatus[]>(() =>
   props.plan.steps.map((_, i) => {
     const result = props.plan.stepResults?.[i]
     if (result?.status === 'completed') return 'completed'
+    if (result?.status === 'failed' || result?.status === 'error') return 'failed'
     if (i === props.plan.currentStep && props.isGenerating) return 'running'
     return 'pending'
   })
@@ -97,6 +98,7 @@ function openDetail(index: number) {
             'is-pending': stepStatuses[i] === 'pending',
             'is-running': stepStatuses[i] === 'running',
             'is-completed': stepStatuses[i] === 'completed',
+            'is-failed': stepStatuses[i] === 'failed',
           }"
           @click="toggleStep(i)"
         >
@@ -104,6 +106,7 @@ function openDetail(index: number) {
             <span class="plan-step__status">
               <el-icon v-if="stepStatuses[i] === 'running'" class="is-loading" :size="13"><Loading /></el-icon>
               <el-icon v-else-if="stepStatuses[i] === 'completed'" :size="13"><Select /></el-icon>
+              <el-icon v-else-if="stepStatuses[i] === 'failed'" :size="13"><CircleClose /></el-icon>
               <span v-else class="plan-step__dot"></span>
             </span>
             <span class="plan-step__index">{{ i + 1 }}.</span>
@@ -228,6 +231,7 @@ function openDetail(index: number) {
 }
 .is-completed .plan-step__status { color: var(--mc-success, #67c23a); }
 .is-running .plan-step__status { color: var(--mc-primary, #d96d46); }
+.is-failed .plan-step__status { color: var(--el-color-danger, #f56c6c); }
 
 .plan-step__dot {
   width: 8px;

@@ -6,11 +6,14 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 import vip.mate.common.result.R;
+import vip.mate.agent.AgentService;
+import vip.mate.exception.MateClawException;
 import vip.mate.workspace.core.annotation.RequireWorkspaceRole;
 import vip.mate.memory.MemoryProperties;
 import vip.mate.memory.service.*;
 import vip.mate.memory.scheduler.DreamingScheduler;
 import vip.mate.workspace.document.WorkspaceFileService;
+import vip.mate.workspace.conversation.ConversationService;
 import vip.mate.workspace.document.model.WorkspaceFileEntity;
 
 import java.util.LinkedHashMap;
@@ -38,11 +41,15 @@ public class MemoryController {
     private final DreamingScheduler dreamingScheduler;
     private final WorkspaceFileService workspaceFileService;
     private final StructuredMemoryConsolidationService structuredConsolidationService;
+    private final AgentService agentService;
+    private final ConversationService conversationService;
 
     @Operation(summary = "手动触发 always-on 结构化记忆整合（user/feedback，合并去重过时条目）")
     @PostMapping("/{agentId}/structured-consolidation")
     @RequireWorkspaceRole("member")
-    public R<Map<String, Object>> triggerStructuredConsolidation(@PathVariable Long agentId) {
+    public R<Map<String, Object>> triggerStructuredConsolidation(@PathVariable Long agentId,
+            @RequestHeader(value = "X-Workspace-Id", required = false) Long workspaceId) {
+        verifyAgentWorkspace(agentId, workspaceId);
         try {
             StructuredMemoryConsolidationService.ConsolidationStats s =
                     structuredConsolidationService.consolidateAgent(agentId);
@@ -65,7 +72,9 @@ public class MemoryController {
     @Operation(summary = "手动触发记忆整合（daily notes → MEMORY.md，NIGHTLY 模式）")
     @PostMapping("/{agentId}/emergence")
     @RequireWorkspaceRole("member")
-    public R<DreamReport> triggerEmergence(@PathVariable Long agentId) {
+    public R<DreamReport> triggerEmergence(@PathVariable Long agentId,
+            @RequestHeader(value = "X-Workspace-Id", required = false) Long workspaceId) {
+        verifyAgentWorkspace(agentId, workspaceId);
         try {
             DreamReport report = emergenceService.consolidate(agentId, DreamMode.NIGHTLY, null);
             return R.ok(report);
@@ -79,7 +88,9 @@ public class MemoryController {
     @PostMapping("/{agentId}/dreaming/focused")
     @RequireWorkspaceRole("member")
     public R<DreamReport> triggerFocusedDream(@PathVariable Long agentId,
-                                              @RequestBody Map<String, String> body) {
+                                              @RequestBody Map<String, String> body,
+            @RequestHeader(value = "X-Workspace-Id", required = false) Long workspaceId) {
+        verifyAgentWorkspace(agentId, workspaceId);
         if (!memoryProperties.getDream().isFocusedEnabled()) {
             return R.fail(410, "Focused dream is disabled");
         }
@@ -101,7 +112,15 @@ public class MemoryController {
     @RequireWorkspaceRole("member")
     public R<Map<String, String>> triggerSummarize(
             @PathVariable Long agentId,
-            @PathVariable String conversationId) {
+            @PathVariable String conversationId,
+            @RequestHeader(value = "X-Workspace-Id", required = false) Long workspaceId) {
+        verifyAgentWorkspace(agentId, workspaceId);
+        var conversation = conversationService.findByConversationId(conversationId);
+        long requestedWorkspace = workspaceId != null ? workspaceId : 1L;
+        if (conversation == null || !java.util.Objects.equals(conversation.getAgentId(), agentId)
+                || !java.util.Objects.equals(conversation.getWorkspaceId(), requestedWorkspace)) {
+            throw new MateClawException("err.common.wrong_workspace", 403, "会话不属于当前员工或工作区");
+        }
         try {
             summarizationService.analyzeAndUpdateMemory(agentId, conversationId);
             return R.ok(Map.of("status", "completed"));
@@ -109,6 +128,15 @@ public class MemoryController {
             log.error("[Memory] Manual summarization failed for agent={}, conv={}: {}",
                     agentId, conversationId, e.getMessage(), e);
             return R.fail("记忆提取失败: " + e.getMessage());
+        }
+
+    }
+
+    private void verifyAgentWorkspace(Long agentId, Long workspaceId) {
+        var agent = agentService.getAgent(agentId);
+        long requestedWorkspace = workspaceId != null ? workspaceId : 1L;
+        if (agent.getWorkspaceId() == null || !agent.getWorkspaceId().equals(requestedWorkspace)) {
+            throw new MateClawException("err.common.wrong_workspace", 403, "资源不属于当前工作区");
         }
     }
 

@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 import vip.mate.exception.MateClawException;
+import vip.mate.llm.chatmodel.CopilotRuntimeManager;
 import vip.mate.llm.model.ModelInfoDTO;
 import vip.mate.llm.model.ModelProviderEntity;
 import vip.mate.llm.oauth.OpenAIOAuthService;
@@ -51,7 +52,7 @@ class ModelDiscoveryServiceChatGPTOAuthTest {
         when(providerService.getProviderConfig("openai-chatgpt")).thenReturn(provider);
 
         service = new ModelDiscoveryService(providerService, configService,
-                new ObjectMapper(), oauthService);
+                new ObjectMapper(), oauthService, mock(CopilotRuntimeManager.class));
 
         RestClient.Builder builder = RestClient.builder();
         mockServer = MockRestServiceServer.bindTo(builder).build();

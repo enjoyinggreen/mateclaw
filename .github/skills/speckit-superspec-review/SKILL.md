@@ -1,0 +1,1 @@
+../../../.specify/extensions/superspec/.specify-dev/extension-skills/speckit-superspec-review/SKILL.md

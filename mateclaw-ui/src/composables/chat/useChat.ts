@@ -1413,7 +1413,10 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       case 'plan_step_completed': {
         if (container.plan && typeof childData?.index === 'number') {
           const results = [...(container.plan.stepResults || [])]
-          results[childData.index] = { result: childData.result ?? '', status: 'completed' }
+          results[childData.index] = {
+            result: childData.result ?? '',
+            status: childData.status === 'failed' ? 'failed' : 'completed',
+          }
           container.plan.stepResults = results
         }
         break
@@ -1626,7 +1629,10 @@ export function useChat(options: UseChatOptions): UseChatReturn {
         if (metadata?.plan) {
           const plan = { ...metadata.plan }
           const stepResults = [...(plan.stepResults || [])]
-          stepResults[data.index] = { result: data.result, status: 'completed' }
+          stepResults[data.index] = {
+            result: data.result,
+            status: data.status === 'failed' ? 'failed' : 'completed',
+          }
 
           // Step output is progress, not the turn's canonical answer. It is now
           // durable and inspectable in PlanStepsPanel, so remove its live text

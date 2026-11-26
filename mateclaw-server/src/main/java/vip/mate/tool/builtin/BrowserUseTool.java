@@ -239,7 +239,7 @@ public class BrowserUseTool {
             @Nullable ToolContext ctx
     ) {
         if (action == null || action.isBlank()) {
-            return error("action is required");
+            return reportOutcome(error("action is required"), ctx);
         }
 
         // Isolate browser state per conversation so concurrent chats don't drive
@@ -260,7 +260,7 @@ public class BrowserUseTool {
         try (BrowserSessionGate.Lease ignored = sessionGate.enter(sessionKey)) {
             currentToolContext.set(ctx);
             try {
-                return switch (action.toLowerCase().trim()) {
+                String result = switch (action.toLowerCase().trim()) {
                     case "start" -> doStart(sessionKey, Boolean.TRUE.equals(headed));
                     case "stop" -> doStop(sessionKey);
                     case "open" -> doOpen(sessionKey, url);
@@ -280,18 +280,30 @@ public class BrowserUseTool {
                     case "diagnose" -> doDiagnose();
                     default -> error("Unknown action: " + action + ". Supported: start, stop, open, snapshot, screenshot, current_surface, wait_for, click, type, hover, select, eval, cdp, connect_cdp, list_cdp_targets, navigate_back, diagnose");
                 };
+                return reportOutcome(result, ctx);
             } catch (PlaywrightException e) {
                 log.error("[BrowserUse] Playwright error: {}", e.getMessage());
-                return error("Browser error: " + e.getMessage());
+                return reportOutcome(error("Browser error: " + e.getMessage()), ctx);
             } catch (Exception e) {
                 log.error("[BrowserUse] Unexpected error: {}", e.getMessage(), e);
-                return error("Unexpected error: " + e.getMessage());
+                return reportOutcome(error("Unexpected error: " + e.getMessage()), ctx);
             } finally {
                 currentToolContext.remove();
             }
         } finally {
             removeCancellationHook.run();
         }
+    }
+
+    private String reportOutcome(String result, ToolContext context) {
+        var capture = vip.mate.tool.mcp.runtime.McpToolResultCapture.from(context);
+        if (capture != null && JSONUtil.isTypeJSONObject(result)) {
+            JSONObject outcome = JSONUtil.parseObj(result);
+            if (Boolean.FALSE.equals(outcome.getBool("ok"))) {
+                capture.recordFailure(outcome.getStr("error", "Browser action failed"));
+            }
+        }
+        return result;
     }
 
     // ==================== Playwright Lifecycle ====================

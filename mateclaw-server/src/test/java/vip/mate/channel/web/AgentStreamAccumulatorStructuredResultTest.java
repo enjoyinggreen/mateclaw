@@ -9,6 +9,22 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class AgentStreamAccumulatorStructuredResultTest {
     @Test
+    void persistsFailedPlanStepWithoutMarkingItCompleted() throws Exception {
+        var mapper = new ObjectMapper();
+        var accumulator = new AgentStreamAccumulator(mapper, new AgentStreamAccumulator.Sink() {
+            public void broadcast(String id, String event, Object payload) { }
+            public void updatePhase(String id, String phase) { }
+        });
+        accumulator.accept(StreamDelta.event("plan_created", Map.of(
+                "planId", 42L, "steps", List.of("query data", "summarize"))), "conv");
+        accumulator.accept(StreamDelta.event("plan_step_completed", Map.of(
+                "index", 0, "result", "interrupted", "status", "failed")), "conv");
+        var plan = mapper.readTree(accumulator.toMetadataJson()).path("plan");
+        assertEquals("failed", plan.path("stepResults").get(0).path("status").asText());
+        assertEquals("interrupted", plan.path("stepResults").get(0).path("result").asText());
+    }
+
+    @Test
     void persistsStructuredContentForExactCallAcrossDuplicateCompletions() throws Exception {
         var mapper = new ObjectMapper();
         var accumulator = new AgentStreamAccumulator(mapper, new AgentStreamAccumulator.Sink() {

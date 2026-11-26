@@ -136,6 +136,23 @@ class ProviderRequirementsTest {
     }
 
     @Test
+    @DisplayName("SDK runtime auth does not require provider-row API key or base URL")
+    void sdkRuntimeNeedsNoProviderFields() {
+        ModelProviderEntity p = new ModelProviderEntity();
+        p.setProviderId("copilot");
+        p.setAuthType("sdk-runtime");
+        p.setRequireApiKey(true);
+        p.setIsLocal(true);
+        p.setIsCustom(true);
+
+        ProviderRequirements.Required r = ProviderRequirements.of(p);
+
+        assertFalse(r.needsApiKey());
+        assertFalse(r.needsBaseUrl());
+        assertNull(r.hintKey());
+    }
+
+    @Test
     @DisplayName("Null provider: safe defaults")
     void nullProvider() {
         ProviderRequirements.Required r = ProviderRequirements.of(null);

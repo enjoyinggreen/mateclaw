@@ -230,7 +230,7 @@ public class SkillReflectionService {
             String userPrompt = PromptLoader.loadPrompt("skill/reflect-user")
                     .replace("{skills}", skillCatalog.isBlank() ? "(no skills yet)" : skillCatalog)
                     .replace("{transcript}", transcript);
-            ChatModel chatModel = buildChatModel();
+            ChatModel chatModel = buildChatModel(agentId);
             Prompt prompt = new Prompt(List.of(
                     new SystemMessage(systemPrompt),
                     new UserMessage(userPrompt)));
@@ -373,7 +373,7 @@ public class SkillReflectionService {
         return sb.toString().strip();
     }
 
-    private ChatModel buildChatModel() {
+    private ChatModel buildChatModel(Long agentId) {
         ModelConfigEntity model = null;
         if (properties.getModelId() != null && !properties.getModelId().isBlank()) {
             try {
@@ -385,7 +385,7 @@ public class SkillReflectionService {
         if (model == null) {
             model = modelConfigService.getDefaultModel();
         }
-        return agentGraphBuilder.buildRuntimeChatModel(model);
+        return AgentGraphBuilder.scopeCopilotToAgent(agentGraphBuilder.buildRuntimeChatModel(model), agentId);
     }
 
     private JsonNode parseJsonResponse(String response) {

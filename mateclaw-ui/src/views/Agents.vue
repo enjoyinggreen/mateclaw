@@ -151,6 +151,12 @@
                     <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
                   </svg>
                 </button>
+                <button class="action-btn" :title="t('agents.actions.renewCopilot')" @click="renewCopilotSession(agent)">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M20 7v5h-5"/><path d="M4 17v-5h5"/>
+                    <path d="M5 9a7 7 0 0 1 12-2l3 5M4 12l3 5a7 7 0 0 0 12-2"/>
+                  </svg>
+                </button>
                 <button class="action-btn danger" :title="t('agents.actions.delete')" @click="deleteAgent(agent)">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <polyline points="3 6 5 6 21 6"/>
@@ -1597,6 +1603,21 @@ async function saveAgent() {
     await loadAgents()
   } catch (e: any) {
     mcToast.error(e?.message || t('agents.messages.saveFailed'))
+  }
+}
+
+async function renewCopilotSession(agent: Agent) {
+  const ok = await mcConfirm({
+    title: t('agents.actions.renewCopilot'),
+    message: t('agents.messages.renewCopilotConfirm'),
+    tone: 'danger',
+  })
+  if (!ok) return
+  try {
+    await agentApi.renewCopilotSession(agent.id)
+    mcToast.success(t('agents.messages.renewCopilotSuccess'))
+  } catch (e: any) {
+    mcToast.error(e?.code === 409 ? t('agents.messages.renewCopilotBusy') : (e?.message || t('agents.messages.renewCopilotFailed')))
   }
 }
 

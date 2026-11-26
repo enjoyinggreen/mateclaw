@@ -1407,7 +1407,8 @@ onActivated(async () => {
   // agent created/edited/deleted elsewhere (e.g. the Employees page) never
   // reached this component's own `agents` list otherwise, and stayed
   // invisible in the picker until a full page reload forced a fresh mount.
-  await loadAgents()
+  // Model configuration can change on the Settings page while chat is cached too.
+  await Promise.all([loadAgents(), loadModelState()])
   activityPollTimer = window.setInterval(pollActivity, ACTIVITY_POLL_MS)
   elapsedTickTimer = window.setInterval(() => {
     if (activeCronRuns.value.length > 0) elapsedNow.value = Date.now()

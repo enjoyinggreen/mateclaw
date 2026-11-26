@@ -95,6 +95,12 @@ public class MemoryNudgeService {
     }
 
     private boolean doNudge(Long agentId, String conversationId, String ownerKey) {
+        var conversation = conversationService.findByConversationId(conversationId);
+        if (agentId == null || conversation == null || conversation.getWorkspaceId() == null
+                || !java.util.Objects.equals(agentId, conversation.getAgentId())) {
+            log.warn("[Nudge] Rejecting unscoped or mismatched conversation: agent={}, conv={}", agentId, conversationId);
+            return false;
+        }
         // 1. Load recent messages
         List<MessageEntity> messages = conversationService.listMessages(conversationId);
         if (messages == null || messages.isEmpty()) {
@@ -127,7 +133,7 @@ public class MemoryNudgeService {
         // 5. Call LLM (with rate limit retry)
         String llmResponse;
         try {
-            ChatModel chatModel = buildChatModel();
+            ChatModel chatModel = buildChatModel(agentId);
             Prompt prompt = new Prompt(List.of(
                     new SystemMessage(systemPrompt),
                     new UserMessage(userPrompt)
@@ -192,9 +198,9 @@ public class MemoryNudgeService {
         return sb.toString().trim();
     }
 
-    private ChatModel buildChatModel() {
+    private ChatModel buildChatModel(Long agentId) {
         ModelConfigEntity defaultModel = modelConfigService.getDefaultModel();
-        return agentGraphBuilder.buildRuntimeChatModel(defaultModel);
+        return AgentGraphBuilder.scopeCopilotToAgent(agentGraphBuilder.buildRuntimeChatModel(defaultModel), agentId);
     }
 
     private JsonNode parseJsonResponse(String response) {

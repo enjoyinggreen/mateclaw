@@ -61,7 +61,7 @@ public record CachePlanContext(
             // Claude Code OAuth (RFC-062) tunnels through the same Messages API,
             // so it inherits Anthropic-native cache_control support.
             case ANTHROPIC_MESSAGES, ANTHROPIC_CLAUDE_CODE, OPENAI_CHATGPT -> true;
-            case OPENAI_COMPATIBLE, DASHSCOPE_NATIVE, GEMINI_NATIVE -> false;
+            case OPENAI_COMPATIBLE, DASHSCOPE_NATIVE, GEMINI_NATIVE, COPILOT_NATIVE -> false;
         };
     }
 }

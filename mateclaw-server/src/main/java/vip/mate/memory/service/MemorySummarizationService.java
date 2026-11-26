@@ -69,6 +69,12 @@ public class MemorySummarizationService {
      *                       memory is written PERSONAL to this owner
      */
     public void analyzeAndUpdateMemory(Long agentId, String conversationId, String ownerKey) {
+        var conversation = conversationService.findByConversationId(conversationId);
+        if (agentId == null || conversation == null || conversation.getWorkspaceId() == null
+                || !java.util.Objects.equals(agentId, conversation.getAgentId())) {
+            log.warn("[Memory] Rejecting unscoped or mismatched conversation: agent={}, conv={}", agentId, conversationId);
+            return;
+        }
         // Per-owner isolation is gated on the lifecycle prefetch path, which is
         // the only auto-injector of PERSONAL memory. When that path is off,
         // writing PERSONAL would strand memory in a bucket nothing auto-reads,
@@ -153,7 +159,7 @@ public class MemorySummarizationService {
 
         String llmResponse;
         try {
-            ChatModel chatModel = buildChatModel();
+            ChatModel chatModel = buildChatModel(agentId);
             Prompt prompt = new Prompt(List.of(
                     new SystemMessage(systemPrompt),
                     new UserMessage(userPrompt)
@@ -305,9 +311,9 @@ public class MemorySummarizationService {
         return sb.toString().trim();
     }
 
-    private ChatModel buildChatModel() {
+    private ChatModel buildChatModel(Long agentId) {
         ModelConfigEntity defaultModel = modelConfigService.getDefaultModel();
-        return agentGraphBuilder.buildRuntimeChatModel(defaultModel);
+        return AgentGraphBuilder.scopeCopilotToAgent(agentGraphBuilder.buildRuntimeChatModel(defaultModel), agentId);
     }
 
     private JsonNode parseJsonResponse(String response) {

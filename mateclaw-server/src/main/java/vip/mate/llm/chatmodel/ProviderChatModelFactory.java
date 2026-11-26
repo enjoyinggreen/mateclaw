@@ -35,6 +35,8 @@ import java.util.Map;
 @Component
 public class ProviderChatModelFactory {
 
+    private static final String COPILOT_PROVIDER_ID = "copilot";
+
     private final Map<ModelProtocol, ChatModelBuilder> builders;
     private final ModelProviderService modelProviderService;
 
@@ -64,6 +66,11 @@ public class ProviderChatModelFactory {
     public ChatModel buildFor(ModelConfigEntity model, RetryTemplate retry) {
         ModelProviderEntity provider = modelProviderService.getProviderConfig(model.getProvider());
         ModelProtocol protocol = ModelProtocol.fromChatModel(provider.getChatModel());
+        if (COPILOT_PROVIDER_ID.equals(provider.getProviderId())
+                && protocol != ModelProtocol.COPILOT_NATIVE) {
+            throw new MateClawException("err.agent.protocol_limited",
+                    "Copilot provider must declare the CopilotChatModel protocol");
+        }
         ChatModelBuilder builder = builders.get(protocol);
         if (builder == null) {
             throw new MateClawException("err.agent.protocol_limited",

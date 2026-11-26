@@ -136,7 +136,9 @@ export function useProviderForm(deps: ListDeps) {
       apiKeyPrefix: provider.apiKeyPrefix || 'sk-',
       protocol,
       chatModel: provider.chatModel || 'OpenAIChatModel',
-      requireApiKey: protocol === 'openai-compatible' ? provider.requireApiKey !== false : true,
+      requireApiKey: protocol === 'copilot-native'
+        ? false
+        : protocol === 'openai-compatible' ? provider.requireApiKey !== false : true,
       generateKwargsText: JSON.stringify(kwargs, null, 2),
       enableSearch: searchDefault,
       searchStrategy: (kwargs.searchStrategy as string) || '',
@@ -178,12 +180,13 @@ export function useProviderForm(deps: ListDeps) {
     }
     // RFC-009 P3.5: clamp to non-negative, coerce string input back to integer.
     const fallbackPriority = Math.max(0, Math.floor(Number(providerForm.fallbackPriority) || 0))
-    const requireApiKey = providerForm.protocol === 'openai-compatible'
-      ? providerForm.requireApiKey
-      : true
+    const requireApiKey = providerForm.protocol === 'copilot-native'
+      ? false
+      : providerForm.protocol === 'openai-compatible' ? providerForm.requireApiKey : true
+    const apiKey = providerForm.protocol === 'copilot-native' ? '' : providerForm.apiKey
     if (editingProvider.value) {
       await modelApi.updateProviderConfig(editingProvider.value.id, {
-        apiKey: providerForm.apiKey,
+        apiKey,
         baseUrl: providerForm.baseUrl,
         protocol: providerForm.protocol,
         chatModel: protocolToChatModel(providerForm.protocol),
@@ -202,9 +205,9 @@ export function useProviderForm(deps: ListDeps) {
         requireApiKey,
         models: [],
       })
-      if (providerForm.apiKey || providerForm.generateKwargsText || fallbackPriority > 0) {
+      if (apiKey || providerForm.generateKwargsText || fallbackPriority > 0) {
         await modelApi.updateProviderConfig(providerForm.id, {
-          apiKey: providerForm.apiKey,
+          apiKey,
           baseUrl: providerForm.baseUrl,
           protocol: providerForm.protocol,
           chatModel: protocolToChatModel(providerForm.protocol),

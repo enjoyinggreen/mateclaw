@@ -148,6 +148,23 @@ class DreamV2AcceptanceIT {
         if (report.rejectedCount() > 0) {
             verify(recallService).incrementReviewCounts(any());
         }
+
+    }
+
+    @Test
+    void dreamUsesAgentScopedCopilotSession() {
+        setupDailyNotes(1L);
+        when(recallService.computeScores(1L)).thenReturn(List.of());
+        var copilot = mock(vip.mate.llm.chatmodel.CopilotChatModel.class);
+        when(agentGraphBuilder.buildRuntimeChatModel(any())).thenReturn(copilot);
+        lenient().when(copilot.forAgent(1L)).thenReturn(copilot);
+        when(copilot.call(any(org.springframework.ai.chat.prompt.Prompt.class))).thenReturn(
+                new org.springframework.ai.chat.model.ChatResponse(List.of(
+                        new org.springframework.ai.chat.model.Generation(
+                                new org.springframework.ai.chat.messages.AssistantMessage(
+                                        "{\"should_update\":false,\"reason\":\"none\"}")))));
+        emergenceService.consolidate(1L, DreamMode.NIGHTLY, null);
+        verify(copilot).forAgent(1L);
     }
 
     @Test

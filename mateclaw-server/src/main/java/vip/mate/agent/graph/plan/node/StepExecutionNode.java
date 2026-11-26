@@ -277,6 +277,8 @@ public class StepExecutionNode implements NodeAction {
         StepProgressTracker progressTracker = new StepProgressTracker();
         boolean preApprovedConsumed = false;
         boolean payloadRejected = false;
+        boolean responseIncomplete = false;
+        String responseError = null;
 
         try {
             StepSession session = new StepSession(state, messages, events, stepDirectOutputs, loadedSkills,
@@ -285,6 +287,8 @@ public class StepExecutionNode implements NodeAction {
                 session.run();
             } finally {
                 payloadRejected = session.result != null && session.result.isPayloadTooLarge();
+                responseIncomplete = session.responseIncomplete;
+                responseError = session.result != null ? session.result.errorMessage() : null;
                 preApprovedConsumed = session.preApprovedConsumed;
                 finalResult = session.finalResult;
                 stepThinking = session.stepThinking;
@@ -359,8 +363,27 @@ public class StepExecutionNode implements NodeAction {
                 String diagnosis = vip.mate.agent.graph.PayloadReduction.INCOMPLETE;
                 planningService.updateSubPlanFailure(planId, stepIndex, diagnosis);
                 planningService.markPlanFailed(planId, diagnosis);
+                events.add(GraphEventPublisher.stepFailed(stepIndex, diagnosis));
                 events.add(GraphEventPublisher.finishReason("incomplete"));
                 return PlanStateAccessor.output().currentStepResult(diagnosis)
+                        .put(MateClawStateKeys.FINISH_REASON, "incomplete")
+                        .currentPhase("plan_aborted").finalSummary(diagnosis).contentStreamed(false)
+                        .loadedSkills(Set.copyOf(loadedSkills))
+                        .addStepUsage(state, stepPromptTokens, stepCompletionTokens,
+                                stepCacheReadTokens, stepCacheWriteTokens, stepReasoningTokens)
+                        .events(events).build();
+            }
+
+            if (responseIncomplete) {
+                String diagnosis = "任务尚未完成：模型响应未完成"
+                        + (responseError == null ? "" : "，" + responseError);
+                planningService.updateSubPlanFailure(planId, stepIndex, diagnosis);
+                planningService.markPlanFailed(planId, diagnosis);
+                events.add(GraphEventPublisher.stepFailed(stepIndex, diagnosis));
+                events.add(GraphEventPublisher.finishReason("incomplete"));
+                return PlanStateAccessor.output()
+                        .put(PRE_APPROVED_TOOL_CALL, preApprovedConsumed ? "" : state.value(PRE_APPROVED_TOOL_CALL, ""))
+                        .currentStepResult(diagnosis)
                         .put(MateClawStateKeys.FINISH_REASON, "incomplete")
                         .currentPhase("plan_aborted").finalSummary(diagnosis).contentStreamed(false)
                         .loadedSkills(Set.copyOf(loadedSkills))
@@ -391,7 +414,7 @@ public class StepExecutionNode implements NodeAction {
                 String reason = noResultReason;
                 planningService.updateSubPlanFailure(planId, stepIndex, reason);
                 planningService.markPlanFailed(planId, "步骤" + (stepIndex + 1) + "：" + reason);
-                events.add(GraphEventPublisher.stepCompleted(stepIndex, reason));
+                events.add(GraphEventPublisher.stepFailed(stepIndex, reason));
                 if (iterationEventsOn) {
                     events.add(GraphEventPublisher.iterationEnd(stepIndex, "parent", null, reason.length(), 0));
                 }
@@ -426,7 +449,7 @@ public class StepExecutionNode implements NodeAction {
                 String diagnosis = "任务尚未完成：" + noResultReason + "；重规划次数已耗尽。";
                 planningService.updateSubPlanFailure(planId, stepIndex, diagnosis);
                 planningService.markPlanFailed(planId, diagnosis);
-                events.add(GraphEventPublisher.stepCompleted(stepIndex, diagnosis));
+                events.add(GraphEventPublisher.stepFailed(stepIndex, diagnosis));
                 events.add(GraphEventPublisher.finishReason("incomplete"));
                 if (iterationEventsOn) {
                     events.add(GraphEventPublisher.iterationEnd(stepIndex, "parent", null, diagnosis.length(), 0));
@@ -447,7 +470,7 @@ public class StepExecutionNode implements NodeAction {
             String shortError = summarizeError(e);
             planningService.updateSubPlanFailure(planId, stepIndex, shortError);
             planningService.markPlanFailed(planId, "步骤" + (stepIndex + 1) + " 执行失败：" + shortError);
-            events.add(GraphEventPublisher.stepCompleted(stepIndex, shortError));
+            events.add(GraphEventPublisher.stepFailed(stepIndex, shortError));
             if (iterationEventsOn) {
                 events.add(GraphEventPublisher.iterationEnd(stepIndex, "parent", null,
                         shortError != null ? shortError.length() : 0, 0));
@@ -618,7 +641,7 @@ public class StepExecutionNode implements NodeAction {
             planningService.markPlanFailed(planId, failure);
             log.warn("[StepExecution] Delegated result rejected: planId={}, step={}, agentId={}, reason={}",
                     planId, stepIndex, assignedAgentId, reason);
-            events.add(GraphEventPublisher.stepCompleted(stepIndex, failure));
+            events.add(GraphEventPublisher.stepFailed(stepIndex, failure));
             if (iterationEventsOn) events.add(GraphEventPublisher.iterationEnd(stepIndex, "parent", null, failure.length(), 0));
             // Stop rather than replay potentially side-effecting work or summarize it as completed.
             return PlanStateAccessor.output().currentStepResult(failure).currentPhase("plan_aborted")
@@ -701,6 +724,7 @@ public class StepExecutionNode implements NodeAction {
         private int stepCacheWriteTokens;
         private int stepReasoningTokens;
         private NodeStreamingChatHelper.StreamResult result;
+        private boolean responseIncomplete;
         private List<AssistantMessage.ToolCall> allToolCalls = List.of();
         private List<ToolResponseMessage.ToolResponse> toolResponses = List.of();
 
@@ -773,6 +797,12 @@ public class StepExecutionNode implements NodeAction {
             stepCacheReadTokens += result.cacheReadTokens(); stepCacheWriteTokens += result.cacheWriteTokens();
             stepReasoningTokens += result.reasoningTokens();
             if (!result.thinking().isEmpty()) stepThinking = result.thinking();
+            if (result.partial() || result.errorType() != NodeStreamingChatHelper.ErrorType.NONE
+                    || result.isOutputTokenLimit()) {
+                responseIncomplete = true;
+                allToolCalls = List.of();
+                return Map.of(TOOL_CALLS, List.of());
+            }
             messages.add(result.assistantMessage());
             allToolCalls = result.hasToolCalls() ? List.copyOf(result.toolCalls()) : List.of();
             if (allToolCalls.isEmpty()) finalResult = result.text();

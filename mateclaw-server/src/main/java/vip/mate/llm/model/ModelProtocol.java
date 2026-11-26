@@ -18,7 +18,8 @@ public enum ModelProtocol {
      */
     ANTHROPIC_CLAUDE_CODE("anthropic-claude-code", "ClaudeCodeChatModel", false),
     GEMINI_NATIVE("gemini-native", "GeminiChatModel", true),
-    DASHSCOPE_NATIVE("dashscope-native", "DashScopeChatModel", true);
+    DASHSCOPE_NATIVE("dashscope-native", "DashScopeChatModel", true),
+    COPILOT_NATIVE("copilot-native", "CopilotChatModel", false);
 
     private final String id;
     private final String chatModelClass;

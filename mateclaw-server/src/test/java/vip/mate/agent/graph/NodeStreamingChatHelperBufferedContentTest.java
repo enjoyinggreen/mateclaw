@@ -153,6 +153,27 @@ class NodeStreamingChatHelperBufferedContentTest {
     }
 
     @Test
+    void policyRejectedPartialResponseIsNotAcceptedOrRetriedOnAnotherProvider() {
+        helper.setRetryTimingForTest(1, 1, 10_000);
+        var rejected = model(Flux.concat(
+                Flux.just(chunk("unfinished draft")),
+                Flux.error(new IllegalStateException(
+                        "Invalid prompt: your prompt was flagged as potentially violating our usage policy"))));
+        var backup = model(Flux.just(chunk("backup")));
+        var withFallback = new NodeStreamingChatHelper(tracker,
+                List.of(new FallbackEntry("backup", backup)), null);
+        withFallback.setRetryTimingForTest(1, 1, 10_000);
+
+        var result = buffered(withFallback, rejected, "policy-rejected");
+
+        assertEquals(NodeStreamingChatHelper.ErrorType.CLIENT_ERROR, result.errorType());
+        assertTrue(result.errorMessage().contains("usage policy"));
+        assertFalse(result.text().contains("unfinished draft"));
+        verify(rejected, times(1)).stream(any(Prompt.class));
+        verify(backup, never()).stream(any(Prompt.class));
+    }
+
+    @Test
     void silentCallsRemainSilentWhenThinkingGuardTruncates() {
         var events = attach("silent-truncated");
         var message = AssistantMessage.builder().content("")

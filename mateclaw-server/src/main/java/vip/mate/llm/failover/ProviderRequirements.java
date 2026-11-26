@@ -48,6 +48,10 @@ public final class ProviderRequirements {
     public static Required of(ModelProviderEntity provider) {
         if (provider == null) return NONE;
 
+        if ("sdk-runtime".equals(provider.getAuthType())) {
+            return NONE;
+        }
+
         // OAuth providers store credentials elsewhere (DB column or disk). Neither
         // api key nor base url applies to the configured check.
         if ("oauth".equals(provider.getAuthType())) {

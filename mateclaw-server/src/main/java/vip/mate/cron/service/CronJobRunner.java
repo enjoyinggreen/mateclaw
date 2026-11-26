@@ -291,9 +291,8 @@ public class CronJobRunner {
      * is always prepended so the model behaves as a scheduled task rather
      * than as a reply to a live user message:
      * <ul>
-     *   <li>the task is self-contained and runs in isolation — no prior
-     *       conversation history is in scope, so the model must not assume
-     *       earlier context;</li>
+     *   <li>the task is self-contained, so the model must not assume
+     *       earlier context even if the provider retains session history;</li>
      *   <li>(channel-bound runs only) delivery back to the originating
      *       channel is framework-handled, so the model must not re-send the
      *       final result to that same channel itself; pushing to a
@@ -315,7 +314,7 @@ public class CronJobRunner {
         sb.append("[定时任务执行说明]\n");
         sb.append("本次对话由定时任务自动触发，不是用户实时发来的消息。\n");
         sb.append("- 请把下面的「任务指令」当作一个完整、独立的任务来执行；")
-          .append("本次为隔离执行，没有此前的对话历史，不要假设存在上下文。\n");
+          .append("不要假设存在上下文。\n");
         if (channelBound) {
             sb.append("- 执行结果会由系统自动投递回本任务绑定的渠道会话，你只需直接给出最终结果内容，")
               .append("不要再用工具把同样的结果重复发送到该会话；")

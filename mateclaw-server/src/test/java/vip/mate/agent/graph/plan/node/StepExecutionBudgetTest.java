@@ -8,6 +8,7 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import vip.mate.agent.AgentToolSet;
+import vip.mate.agent.GraphEventPublisher;
 import vip.mate.agent.graph.NodeStreamingChatHelper;
 import vip.mate.agent.graph.executor.ToolExecutionExecutor;
 import vip.mate.agent.graph.plan.state.PlanStateKeys;
@@ -24,7 +25,8 @@ import static org.mockito.Mockito.*;
 
 class StepExecutionBudgetTest {
     @ParameterizedTest
-    @CsvSource({"tool_limit,0", "tool_limit,1", "wall_clock,0", "wall_clock,1", "empty,0", "empty,1", "success,1"})
+    @CsvSource({"tool_limit,0", "tool_limit,1", "wall_clock,0", "wall_clock,1", "empty,0", "empty,1",
+            "partial,0", "partial,1", "partial_tools,1", "client_error,0", "client_error,1", "success,1"})
     void incompleteStepsRecoverOrAbortWithoutAdvancing(String failure, int replans) throws Exception {
         var planning = mock(PlanningService.class);
         var helper = mock(NodeStreamingChatHelper.class);
@@ -36,12 +38,18 @@ class StepExecutionBudgetTest {
         var rounds = new AtomicInteger();
         when(helper.streamCall(any(), any(), anyString(), anyString())).thenAnswer(invocation -> {
             int round = rounds.incrementAndGet();
-            var calls = failure.equals("tool_limit")
+            var calls = failure.equals("tool_limit") || failure.equals("partial_tools")
                     ? List.of(new AssistantMessage.ToolCall("c" + round, "function", "read_file", "{\"page\":" + round + "}"))
                     : List.<AssistantMessage.ToolCall>of();
-            String text = failure.equals("success") ? "completed result" : "";
+            String text = failure.equals("success") ? "completed result"
+                    : failure.startsWith("partial") ? "unfinished draft"
+                    : failure.equals("client_error") ? "[错误] policy rejected" : "";
             return new NodeStreamingChatHelper.StreamResult(text, "", new AssistantMessage(text), calls,
-                    !calls.isEmpty(), 1, 1);
+                    !calls.isEmpty(), 1, 1, failure.startsWith("partial"),
+                    failure.startsWith("partial") ? "Connection reset"
+                            : failure.equals("client_error") ? "policy rejected" : null,
+                    failure.equals("client_error") ? NodeStreamingChatHelper.ErrorType.CLIENT_ERROR
+                            : NodeStreamingChatHelper.ErrorType.NONE);
         });
         when(executor.execute(anyList(), anyString(), anyString(), anyBoolean(), anyString(), anyString(), any(), anySet()))
                 .thenAnswer(invocation -> {
@@ -66,8 +74,10 @@ class StepExecutionBudgetTest {
             verify(planning).updateSubPlanResult(42L, 0, "completed result");
             return;
         }
-        assertEquals(replans == 0 ? "plan_replan" : "plan_aborted", output.get(MateClawStateKeys.CURRENT_PHASE));
-        if (replans == 1) {
+        boolean responseFailed = failure.startsWith("partial") || failure.equals("client_error");
+        assertEquals(replans == 0 && !responseFailed ? "plan_replan" : "plan_aborted",
+                output.get(MateClawStateKeys.CURRENT_PHASE));
+        if (replans == 1 || responseFailed) {
             assertEquals("incomplete", output.get(MateClawStateKeys.FINISH_REASON));
             assertFalse(output.containsKey(PlanStateKeys.CURRENT_STEP_INDEX));
         } else {
@@ -77,6 +87,11 @@ class StepExecutionBudgetTest {
         assertFalse(output.containsKey(PlanStateKeys.COMPLETED_RESULTS));
         verify(planning, never()).updateSubPlanResult(any(), anyInt(), anyString());
         verify(planning).updateSubPlanFailure(eq(42L), eq(0), anyString());
+        List<?> events = assertInstanceOf(List.class, output.get(MateClawStateKeys.PENDING_EVENTS));
+        assertTrue(events.stream().map(GraphEventPublisher.GraphEvent.class::cast)
+                .anyMatch(event -> "plan_step_completed".equals(event.type())
+                        && "failed".equals(event.data().get("status"))));
+        if (responseFailed) verifyNoInteractions(executor);
         if (failure.equals("tool_limit")) assertEquals(100, rounds.get());
     }
 }

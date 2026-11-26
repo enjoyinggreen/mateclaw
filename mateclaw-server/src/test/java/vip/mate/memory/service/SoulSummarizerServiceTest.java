@@ -123,4 +123,21 @@ class SoulSummarizerServiceTest {
         service.onMemoryWrite(new MemoryWriteEvent(1L, "MEMORY.md", "remember", "z"));
         verify(workspaceFileService, times(2)).saveFile(eq(1L), eq("SOUL.md"), any());
     }
+
+    @Test
+    void soulUpdateUsesTheAgentsCopilotSession() {
+        var unscoped = mock(vip.mate.llm.chatmodel.CopilotChatModel.class);
+        var scoped = mock(vip.mate.llm.chatmodel.CopilotChatModel.class);
+        when(modelConfigService.getDefaultModel()).thenReturn(new ModelConfigEntity());
+        when(agentGraphBuilder.buildRuntimeChatModel(any())).thenReturn(unscoped);
+        lenient().when(unscoped.forAgent(1L)).thenReturn(scoped);
+        var response = new org.springframework.ai.chat.model.ChatResponse(
+                java.util.List.of(new org.springframework.ai.chat.model.Generation(
+                        new org.springframework.ai.chat.messages.AssistantMessage("short"))));
+        lenient().when(unscoped.call(any(org.springframework.ai.chat.prompt.Prompt.class))).thenReturn(response);
+        lenient().when(scoped.call(any(org.springframework.ai.chat.prompt.Prompt.class))).thenReturn(response);
+        service.updateSoul(1L);
+        verify(scoped).call(any(org.springframework.ai.chat.prompt.Prompt.class));
+        verify(unscoped, never()).call(any(org.springframework.ai.chat.prompt.Prompt.class));
+    }
 }

@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import vip.mate.llm.anthropic.oauth.ClaudeCodeOAuthService;
+import vip.mate.llm.chatmodel.CopilotRuntimeManager;
 import vip.mate.llm.failover.AvailableProviderPool;
 import vip.mate.llm.failover.ProviderHealthProperties;
 import vip.mate.llm.failover.ProviderHealthTracker;
@@ -38,6 +39,7 @@ class ModelProviderServiceConfiguredTest {
     private ApplicationEventPublisher eventPublisher;
     private ObjectProvider<ClaudeCodeOAuthService> claudeCodeOAuthProvider;
     private ClaudeCodeOAuthService claudeCodeOAuthService;
+    private CopilotRuntimeManager copilotRuntimeManager;
     private AvailableProviderPool pool;
     private ProviderHealthTracker healthTracker;
     private ProviderInitProbe initProbe;
@@ -53,6 +55,7 @@ class ModelProviderServiceConfiguredTest {
         eventPublisher = mock(ApplicationEventPublisher.class);
         claudeCodeOAuthProvider = mock(ObjectProvider.class);
         claudeCodeOAuthService = mock(ClaudeCodeOAuthService.class);
+        copilotRuntimeManager = mock(CopilotRuntimeManager.class);
         when(claudeCodeOAuthProvider.getIfAvailable()).thenReturn(null);
         pool = new AvailableProviderPool();
         ProviderHealthProperties props = new ProviderHealthProperties();
@@ -67,7 +70,7 @@ class ModelProviderServiceConfiguredTest {
         service = new ModelProviderService(providerMapper, modelConfigService, eventPublisher,
                 claudeCodeOAuthProvider, pool, healthTracker, initProbeProvider,
                 new ModelContextWindowResolver(List.of(), new ContextProbeProperties()),
-                new ConversationWindowProperties());
+                new ConversationWindowProperties(), copilotRuntimeManager);
     }
 
     @Test
@@ -262,6 +265,40 @@ class ModelProviderServiceConfiguredTest {
     }
 
     @Test
+    @DisplayName("Missing Copilot runtime token is unavailable without prompting for an API key")
+    void copilotRuntimeCredentialMissing() {
+        when(copilotRuntimeManager.hasUsableCredential()).thenReturn(false);
+        ModelProviderEntity provider = copilotProvider();
+        seedProviderRow(provider, false);
+
+        ProviderInfoDTO dto = singleResult();
+
+        assertFalse(dto.getConfigured());
+        assertEquals("RUNTIME_AUTH_REQUIRED", dto.getAuthStatus());
+        assertEquals("configure_runtime_credentials", dto.getSuggestedAction());
+        assertEquals("", dto.getApiKey());
+        assertEquals("", dto.getMissingFields());
+        assertFalse(Boolean.TRUE.equals(dto.getRequireApiKey()));
+    }
+
+    @Test
+    @DisplayName("A nonblank Copilot runtime token is configured until the SDK validates it on use")
+    void copilotRuntimeCredentialPresent() {
+        when(copilotRuntimeManager.hasUsableCredential()).thenReturn(true);
+        ModelProviderEntity provider = copilotProvider();
+        seedProviderRow(provider, true);
+        pool.add("copilot");
+
+        ProviderInfoDTO dto = singleResult();
+
+        assertTrue(dto.getConfigured());
+        assertEquals("CONFIGURED", dto.getAuthStatus());
+        assertEquals("", dto.getApiKey());
+        assertNull(dto.getBaseUrl());
+        assertFalse(dto.toString().contains("server-token"));
+    }
+
+    @Test
     @DisplayName("Default 'enabled' filter: providers without enabled=true are excluded")
     void defaultProviderRespectsEnabledFlag() {
         // Sanity: the existing infrastructure still gates on enabled when listProviders
@@ -320,6 +357,18 @@ class ModelProviderServiceConfiguredTest {
         p.setIsLocal(false);
         p.setIsCustom(true);
         return p;
+    }
+
+    private static ModelProviderEntity copilotProvider() {
+        ModelProviderEntity provider = new ModelProviderEntity();
+        provider.setProviderId("copilot");
+        provider.setName("Copilot");
+        provider.setChatModel("CopilotChatModel");
+        provider.setAuthType("sdk-runtime");
+        provider.setRequireApiKey(false);
+        provider.setIsLocal(false);
+        provider.setIsCustom(false);
+        return provider;
     }
 
     private ProviderInfoDTO singleResult() {

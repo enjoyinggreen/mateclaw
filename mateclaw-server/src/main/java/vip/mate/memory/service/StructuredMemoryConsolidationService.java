@@ -130,7 +130,7 @@ public class StructuredMemoryConsolidationService {
                 .replace("{count}", String.valueOf(count))
                 .replace("{content}", content);
 
-        ChatModel chatModel = buildChatModel();
+        ChatModel chatModel = buildChatModel(agentId);
         ChatResponse resp = chatModel.call(new Prompt(List.of(
                 new SystemMessage(systemPrompt),
                 new UserMessage(userPrompt),
@@ -177,8 +177,8 @@ public class StructuredMemoryConsolidationService {
         return consolidated.size();
     }
 
-    private ChatModel buildChatModel() {
+    private ChatModel buildChatModel(Long agentId) {
         ModelConfigEntity defaultModel = modelConfigService.getDefaultModel();
-        return agentGraphBuilder.buildRuntimeChatModel(defaultModel);
+        return AgentGraphBuilder.scopeCopilotToAgent(agentGraphBuilder.buildRuntimeChatModel(defaultModel), agentId);
     }
 }

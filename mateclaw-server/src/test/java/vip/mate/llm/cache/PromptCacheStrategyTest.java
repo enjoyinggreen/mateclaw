@@ -47,6 +47,15 @@ class PromptCacheStrategyTest {
     }
 
     @Test
+    @DisplayName("Copilot native does not use provider cache-control markers")
+    void copilotNativeDoesNotSupportCacheControl() {
+        var ctx = ctxFor(List.of(new SystemMessage("a".repeat(2048))),
+                ModelProtocol.COPILOT_NATIVE, /*tokens=*/4096, /*turns=*/3);
+
+        assertFalse(ctx.protocolSupportsCacheControl());
+    }
+
+    @Test
     @DisplayName("长 system + 对话 → 至少一个 SYSTEM_TAIL 断点")
     void longSystemEarnsBreakpoint() {
         var msgs = List.of(

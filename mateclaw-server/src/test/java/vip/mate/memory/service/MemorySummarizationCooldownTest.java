@@ -31,6 +31,10 @@ class MemorySummarizationCooldownTest {
     @BeforeEach
     void setUp() {
         conversations = mock(ConversationService.class);
+        var conversation = new vip.mate.workspace.conversation.model.ConversationEntity();
+        conversation.setAgentId(1L);
+        conversation.setWorkspaceId(1L);
+        when(conversations.findByConversationId(any())).thenReturn(conversation);
         WorkspaceFileService files = mock(WorkspaceFileService.class);
         ModelConfigService models = mock(ModelConfigService.class);
         graphBuilder = mock(AgentGraphBuilder.class);
@@ -72,6 +76,29 @@ class MemorySummarizationCooldownTest {
         service.analyzeAndUpdateMemory(1L, "normal");
 
         verify(chatModel, times(2)).call(any(Prompt.class));
+    }
+
+    @Test
+    void summaryUsesAgentScopedCopilotModel() {
+        var copilot = mock(vip.mate.llm.chatmodel.CopilotChatModel.class);
+        when(graphBuilder.buildRuntimeChatModel(any())).thenReturn(copilot);
+        lenient().when(copilot.forAgent(1L)).thenReturn(copilot);
+        when(copilot.call(any(Prompt.class))).thenReturn(noUpdate());
+        when(conversations.listMessages("explicit")).thenReturn(List.of(
+                message("user", "请记住：偏好简洁回答"), message("assistant", "已记录。")));
+        service.analyzeAndUpdateMemory(1L, "explicit");
+        verify(copilot).forAgent(1L);
+    }
+
+    @Test
+    void summaryRejectsConversationBelongingToAnotherAgent() {
+        var conversation = new vip.mate.workspace.conversation.model.ConversationEntity();
+        conversation.setAgentId(2L);
+        conversation.setWorkspaceId(1L);
+        when(conversations.findByConversationId("other")).thenReturn(conversation);
+        service.analyzeAndUpdateMemory(1L, "other");
+        verify(conversations, never()).listMessages("other");
+        verifyNoInteractions(chatModel);
     }
 
     private static ChatResponse noUpdate() {

@@ -141,6 +141,7 @@ export const agentApi = {
   generate: (requirement: string) => http.post('/agents/generate', { requirement }),
   update: (id: string | number, data: any) => http.put(`/agents/${id}`, data),
   delete: (id: string | number) => http.delete(`/agents/${id}`),
+  renewCopilotSession: (id: string | number) => http.post(`/agents/${id}/copilot-session/renew`),
   chat: (id: string | number, data: any) => http.post(`/agents/${id}/chat`, data),
   execute: (id: string | number, data: any) => http.post(`/agents/${id}/execute`, data),
   getState: (id: string | number) => http.get(`/agents/${id}/state`),

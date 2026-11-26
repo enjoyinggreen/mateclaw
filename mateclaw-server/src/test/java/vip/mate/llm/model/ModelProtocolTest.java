@@ -26,6 +26,16 @@ class ModelProtocolTest {
         // provider must not default the button on.
         assertFalse(ModelProtocol.OPENAI_CHATGPT.supportsSelfConfiguredDiscovery());
         assertFalse(ModelProtocol.ANTHROPIC_CLAUDE_CODE.supportsSelfConfiguredDiscovery());
+        assertFalse(ModelProtocol.COPILOT_NATIVE.supportsSelfConfiguredDiscovery());
+    }
+
+    @Test
+    @DisplayName("Copilot protocol has an explicit native protocol ID and chat-model mapping")
+    void copilotNativeProtocolMapping() {
+        assertEquals("copilot-native", ModelProtocol.COPILOT_NATIVE.getId());
+        assertEquals("CopilotChatModel", ModelProtocol.COPILOT_NATIVE.getChatModelClass());
+        assertEquals(ModelProtocol.COPILOT_NATIVE, ModelProtocol.fromId("copilot-native"));
+        assertEquals(ModelProtocol.COPILOT_NATIVE, ModelProtocol.fromChatModel("CopilotChatModel"));
     }
 
     @Test

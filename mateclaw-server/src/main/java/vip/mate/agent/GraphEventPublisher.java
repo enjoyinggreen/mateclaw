@@ -160,6 +160,16 @@ public final class GraphEventPublisher {
         ), ts);
     }
 
+    public static GraphEvent stepFailed(int index, String result) {
+        long ts = System.currentTimeMillis();
+        return new GraphEvent(EVENT_STEP_COMPLETED, Map.of(
+                "index", index,
+                "result", result != null ? result : "",
+                "status", "failed",
+                "timestamp", ts
+        ), ts);
+    }
+
     public static GraphEvent toolApprovalRequested(String pendingId, String toolName,
                                                     String arguments, String reason) {
         return toolApprovalRequested(null, pendingId, toolName, arguments, reason);

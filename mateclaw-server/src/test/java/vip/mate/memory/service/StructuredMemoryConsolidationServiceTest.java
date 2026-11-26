@@ -96,6 +96,20 @@ class StructuredMemoryConsolidationServiceTest {
     }
 
     @Test
+    void consolidationUsesAgentScopedCopilotModel() {
+        var service = newService(null);
+        var copilot = mock(vip.mate.llm.chatmodel.CopilotChatModel.class);
+        when(agentGraphBuilder.buildRuntimeChatModel(any())).thenReturn(copilot);
+        lenient().when(copilot.forAgent(AGENT_ID)).thenReturn(copilot);
+        when(copilot.call(any(Prompt.class))).thenReturn(
+                new ChatResponse(List.of(new Generation(new AssistantMessage("not json")))));
+        when(memory.readTypeRaw(AGENT_ID, "user", null)).thenReturn("body");
+        when(memory.countEntries("body")).thenReturn(10);
+        service.consolidateAgent(AGENT_ID);
+        verify(copilot).forAgent(AGENT_ID);
+    }
+
+    @Test
     @DisplayName("shouldUpdate=false is respected — no write")
     void shouldUpdateFalseSkips() {
         StructuredMemoryConsolidationService svc =

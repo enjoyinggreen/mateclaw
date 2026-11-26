@@ -22,6 +22,7 @@ import vip.mate.skill.runtime.SkillValidationResult;
 import vip.mate.skill.service.SkillService;
 import vip.mate.skill.workspace.SkillWorkspaceManager;
 import vip.mate.workspace.conversation.model.MessageEntity;
+import vip.mate.workspace.conversation.ConversationService;
 import vip.mate.workspace.conversation.repository.MessageMapper;
 
 import java.util.List;
@@ -48,6 +49,7 @@ public class SkillSynthesisService {
     private final ModelConfigService modelConfigService;
     private final AgentGraphBuilder agentGraphBuilder;
     private final SkillSynthesisProperties properties;
+    private final ConversationService conversationService;
 
     private static final RetryTemplate NO_RETRY = RetryTemplate.builder().maxAttempts(1).build();
 
@@ -60,6 +62,14 @@ public class SkillSynthesisService {
      * @return 合成结果（包含 skillId、name、status）
      */
     public SynthesisResult synthesize(String conversationId, Long agentId, Long workspaceId) {
+        var conversation = conversationService.findByConversationId(conversationId);
+        long requestedWorkspace = workspaceId != null ? workspaceId : 1L;
+        if (conversation == null || conversation.getWorkspaceId() == null
+                || !conversation.getWorkspaceId().equals(requestedWorkspace)
+                || (agentId != null && !agentId.equals(conversation.getAgentId()))) {
+            return SynthesisResult.failed("Conversation does not belong to the requested workspace and agent");
+        }
+        agentId = conversation.getAgentId();
         // 1. 读取对话历史
         List<MessageEntity> messages = messageMapper.selectList(
                 new LambdaQueryWrapper<MessageEntity>()
@@ -78,7 +88,7 @@ public class SkillSynthesisService {
         // 3. 调 LLM 生成 SKILL.md
         String skillMd;
         try {
-            skillMd = callLlm(condensed);
+            skillMd = callLlm(condensed, agentId);
         } catch (Exception e) {
             log.error("[SkillSynthesis] LLM call failed for conversation={}: {}", conversationId, e.getMessage(), e);
             return SynthesisResult.failed("LLM call failed: " + e.getMessage());
@@ -192,12 +202,12 @@ public class SkillSynthesisService {
         return sb.toString();
     }
 
-    private String callLlm(String condensed) {
+    private String callLlm(String condensed, Long agentId) {
         String systemPrompt = PromptLoader.loadPrompt("skill/synthesize-system");
         String userTemplate = PromptLoader.loadPrompt("skill/synthesize-user");
         String userPrompt = userTemplate.replace("{conversation}", condensed);
 
-        ChatModel chatModel = buildChatModel();
+        ChatModel chatModel = buildChatModel(agentId);
         Prompt prompt = new Prompt(List.of(
                 new SystemMessage(systemPrompt),
                 new UserMessage(userPrompt)));
@@ -223,7 +233,7 @@ public class SkillSynthesisService {
         return text;
     }
 
-    private ChatModel buildChatModel() {
+    private ChatModel buildChatModel(Long agentId) {
         ModelConfigEntity model = null;
         if (properties.getModelId() != null && !properties.getModelId().isBlank()) {
             try {
@@ -235,7 +245,7 @@ public class SkillSynthesisService {
         if (model == null) {
             model = modelConfigService.getDefaultModel();
         }
-        return agentGraphBuilder.buildRuntimeChatModel(model, NO_RETRY);
+        return AgentGraphBuilder.scopeCopilotToAgent(agentGraphBuilder.buildRuntimeChatModel(model, NO_RETRY), agentId);
     }
 
     private String extractFrontmatterValue(String content, String key) {

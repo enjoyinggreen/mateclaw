@@ -23,8 +23,10 @@ class CronJobRunnerPromptTest {
 
         assertTrue(prompt.contains("[定时任务执行说明]"),
                 "every scheduled run must carry the execution-context note");
-        assertTrue(prompt.contains("隔离执行"),
-                "the note must tell the model this run has no prior history");
+        assertFalse(prompt.contains("没有此前的对话历史"),
+                "a persistent model session can contain prior history");
+        assertTrue(prompt.contains("不要假设存在上下文"),
+                "the job must remain self-contained");
         assertFalse(prompt.contains("自动投递回本任务绑定的渠道会话"),
                 "web-origin runs have no channel — the auto-delivery clause must be omitted");
         assertTrue(prompt.contains("本任务未绑定渠道"),

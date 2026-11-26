@@ -47,7 +47,14 @@
     <!-- CREDENTIAL: the showcase. Inline API Key for the 90% case. -->
     <div class="cred-block">
       <!-- API-key flow (non-OAuth providers that need a key) -->
-      <template v-if="provider.authType !== 'oauth' && provider.requireApiKey">
+      <template v-if="provider.authType === 'sdk-runtime'">
+        <div class="cred-info">
+          <span class="cred-info__label">{{ t('settings.model.runtimeAuthTitle') }}</span>
+          <span class="cred-info__value">{{ runtimeAuthGuidance }}</span>
+        </div>
+      </template>
+
+      <template v-else-if="provider.authType !== 'oauth' && provider.requireApiKey">
         <!-- no key set OR user clicked Change → input form -->
         <form
           v-if="!provider.apiKey || editing"
@@ -249,10 +256,18 @@ const totalModelCount = computed(() =>
 const headlineStatus = computed(() => {
   const p = props.provider
   const credMissing =
+    (p.authType === 'sdk-runtime' && p.authStatus !== 'CONFIGURED') ||
     (p.authType === 'oauth' && !p.oauthConnected) ||
     (p.requireApiKey && !p.apiKey && p.authType !== 'oauth')
   if (credMissing) {
-    return { tone: 'warn', label: t('settings.model.statusNotSet'), title: '', dot: false }
+    return {
+      tone: 'warn',
+      label: p.authType === 'sdk-runtime'
+        ? t('settings.model.runtimeAuthRequired')
+        : t('settings.model.statusNotSet'),
+      title: '',
+      dot: false,
+    }
   }
   switch (p.liveness) {
     case 'LIVE':
@@ -290,6 +305,20 @@ const headlineStatus = computed(() => {
     title: '',
     dot: true,
   }
+})
+
+const runtimeAuthGuidance = computed(() => {
+  const provider = props.provider
+  if (provider.authStatus === 'CONFIGURED') {
+    return t('settings.model.runtimeAuthConfigured')
+  }
+  if (
+    provider.authStatus === 'RUNTIME_AUTH_REQUIRED' ||
+    provider.suggestedAction === 'configure_runtime_credentials'
+  ) {
+    return t('settings.model.runtimeAuthSetup')
+  }
+  return t('settings.model.runtimeAuthUnavailable')
 })
 
 // When parent finishes saving (savingApiKeyId clears for our id), reset the

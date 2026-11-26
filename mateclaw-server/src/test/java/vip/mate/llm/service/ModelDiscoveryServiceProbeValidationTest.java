@@ -10,6 +10,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import vip.mate.llm.model.ModelConfigEntity;
 import vip.mate.llm.model.ModelProviderEntity;
+import vip.mate.llm.chatmodel.CopilotRuntimeManager;
 import vip.mate.llm.oauth.OpenAIOAuthService;
 
 import java.net.InetSocketAddress;
@@ -58,7 +59,8 @@ class ModelDiscoveryServiceProbeValidationTest {
         when(providers.readProviderGenerateKwargs(provider)).thenReturn(Map.of());
         configService = mock(ModelConfigService.class);
         when(configService.listModelsByProvider("loopback")).thenReturn(List.of());
-        service = new ModelDiscoveryService(providers, configService, mapper, mock(OpenAIOAuthService.class));
+        service = new ModelDiscoveryService(providers, configService, mapper,
+                mock(OpenAIOAuthService.class), mock(CopilotRuntimeManager.class));
     }
 
     @AfterEach

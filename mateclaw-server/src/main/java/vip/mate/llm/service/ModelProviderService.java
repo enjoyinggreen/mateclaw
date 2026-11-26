@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import vip.mate.exception.MateClawException;
 import vip.mate.llm.anthropic.oauth.ClaudeCodeOAuthService;
+import vip.mate.llm.chatmodel.CopilotRuntimeManager;
 import vip.mate.llm.event.ModelConfigChangedEvent;
 import vip.mate.llm.failover.AvailableProviderPool;
 import vip.mate.llm.failover.ProviderHealthTracker;
@@ -66,6 +67,7 @@ public class ModelProviderService {
     private final ModelContextWindowResolver contextWindowResolver;
     /** Global fallback window, shown in the UI when nothing more specific applies. */
     private final ConversationWindowProperties conversationWindowProperties;
+    private final CopilotRuntimeManager copilotRuntimeManager;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /** Plugin-registered ChatModel instances: providerId -> ChatModel */
@@ -537,7 +539,7 @@ public class ModelProviderService {
         }
         dto.setModels(builtinModels);
         dto.setExtraModels(extraModels);
-        applySuggestedAction(dto, provider, providerLiveness);
+        applySuggestedAction(dto, provider, providerLiveness, configured);
         return dto;
     }
 
@@ -551,7 +553,8 @@ public class ModelProviderService {
      *   - suggestedAction: machine-readable next-step key (frontend switches on this)
      *   - suggestedActionHintKey + suggestedActionHintArgs: i18n key/args, no raw text
      */
-    private void applySuggestedAction(ProviderInfoDTO dto, ModelProviderEntity provider, Liveness liveness) {
+    private void applySuggestedAction(ProviderInfoDTO dto, ModelProviderEntity provider,
+                                      Liveness liveness, boolean configured) {
         ProviderRequirements.Required req = ProviderRequirements.of(provider);
         boolean hasBaseUrl = StringUtils.hasText(provider.getBaseUrl());
         boolean hasApiKey  = hasUsableApiKey(provider.getApiKey());
@@ -559,7 +562,9 @@ public class ModelProviderService {
                           || (dto.getExtraModels() != null && !dto.getExtraModels().isEmpty());
 
         // 1. authStatus
-        if ("oauth".equals(provider.getAuthType())) {
+        if ("sdk-runtime".equals(provider.getAuthType())) {
+            dto.setAuthStatus(configured ? "CONFIGURED" : "RUNTIME_AUTH_REQUIRED");
+        } else if ("oauth".equals(provider.getAuthType())) {
             dto.setAuthStatus(Boolean.TRUE.equals(dto.getOauthConnected()) ? "CONFIGURED" : "OAUTH_PENDING");
         } else if (req.needsApiKey()) {
             dto.setAuthStatus(hasApiKey ? "CONFIGURED" : "MISSING");
@@ -579,7 +584,9 @@ public class ModelProviderService {
         // 4. suggestedAction
         String action;
         if (liveness == Liveness.UNCONFIGURED) {
-            if ("oauth".equals(provider.getAuthType())) {
+            if ("sdk-runtime".equals(provider.getAuthType())) {
+                action = "configure_runtime_credentials";
+            } else if ("oauth".equals(provider.getAuthType())) {
                 action = "start_oauth";
             } else if (missing.size() == 1 && missing.get(0).equals("baseUrl")) {
                 action = "fill_base_url";
@@ -623,6 +630,10 @@ public class ModelProviderService {
     private boolean isProviderConfigured(ModelProviderEntity provider) {
         if (provider == null) {
             return false;
+        }
+
+        if ("sdk-runtime".equals(provider.getAuthType())) {
+            return copilotRuntimeManager.hasUsableCredential();
         }
 
         // OAuth providers store credentials elsewhere (DB column or disk for

@@ -15,6 +15,7 @@ import vip.mate.tool.document.MarkdownInputResolver.Resolved;
 import vip.mate.tool.document.MarkdownInputResolver.ResolveException;
 import vip.mate.tool.document.pdf.MarkdownPdfRenderer;
 import vip.mate.tool.document.pdf.PdfProperties;
+import vip.mate.tool.mcp.runtime.McpToolResultCapture;
 
 import java.util.Locale;
 
@@ -89,7 +90,7 @@ public class PdfRenderTool {
             @Nullable ToolContext ctx) {
 
         if (markdown == null || markdown.isBlank()) {
-            return "错误：markdown 参数为空，无法生成 PDF。";
+            return failure(ctx, "错误：markdown 参数为空，无法生成 PDF。");
         }
 
         String displayName = FilenameSanitizer.sanitize(filename, "document", ".pdf") + ".pdf";
@@ -103,7 +104,7 @@ public class PdfRenderTool {
             return GeneratedFileLink.resultZh(result.bytes(), displayName, PDF_MIME, cache, "PDF", ctx);
         } catch (Exception e) {
             log.error("[PdfRender] render failed for {}: {}", displayName, e.getMessage(), e);
-            return "渲染失败：" + e.getMessage();
+            return failure(ctx, "渲染失败：" + e.getMessage());
         }
     }
 
@@ -142,7 +143,7 @@ public class PdfRenderTool {
         try {
             input = MarkdownInputResolver.readSingle(filePath);
         } catch (ResolveException e) {
-            return "Error: " + e.getMessage();
+            return failure(ctx, "Error: " + e.getMessage());
         }
 
         String displayName = FilenameSanitizer.sanitize(filename, "document", ".pdf") + ".pdf";
@@ -157,8 +158,14 @@ public class PdfRenderTool {
         } catch (Exception e) {
             log.error("[PdfRender] render failed for {} (source: {}): {}",
                     displayName, input.sources().get(0), e.getMessage(), e);
-            return "Render failed: " + e.getMessage();
+            return failure(ctx, "Render failed: " + e.getMessage());
         }
+    }
+
+    private String failure(ToolContext context, String message) {
+        var capture = McpToolResultCapture.from(context);
+        if (capture != null) capture.recordFailure(message);
+        return message;
     }
 
     private static String resolveSize(String pageSize) {

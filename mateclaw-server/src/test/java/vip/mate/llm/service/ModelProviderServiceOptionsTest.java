@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import vip.mate.llm.anthropic.oauth.ClaudeCodeOAuthService;
+import vip.mate.llm.chatmodel.CopilotRuntimeManager;
 import vip.mate.llm.failover.AvailableProviderPool;
 import vip.mate.llm.failover.ProviderHealthProperties;
 import vip.mate.llm.failover.ProviderHealthTracker;
@@ -64,7 +65,7 @@ class ModelProviderServiceOptionsTest {
         service = new ModelProviderService(providerMapper, modelConfigService, eventPublisher,
                 claudeCodeOAuthProvider, pool, healthTracker, initProbeProvider,
                 new ModelContextWindowResolver(List.of(), new ContextProbeProperties()),
-                new ConversationWindowProperties());
+                new ConversationWindowProperties(), mock(CopilotRuntimeManager.class));
     }
 
     @Test

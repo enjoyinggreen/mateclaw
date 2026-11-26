@@ -1,0 +1,47 @@
+last_checked: "2026-11-19T19:20:04-05:00"
+skills:
+  brainstorming:
+    detected: true
+    path: .agents/skills/brainstorming/SKILL.md
+  diagnosing-superpowers:
+    detected: true
+    path: .agents/skills/diagnosing-superpowers/SKILL.md
+  dispatching-parallel-agents:
+    detected: true
+    path: .agents/skills/dispatching-parallel-agents/SKILL.md
+  executing-plans:
+    detected: true
+    path: .agents/skills/executing-plans/SKILL.md
+  finishing-a-development-branch:
+    detected: true
+    path: .agents/skills/finishing-a-development-branch/SKILL.md
+  receiving-code-review:
+    detected: true
+    path: .agents/skills/receiving-code-review/SKILL.md
+  requesting-code-review:
+    detected: true
+    path: .agents/skills/requesting-code-review/SKILL.md
+  subagent-driven-development:
+    detected: true
+    path: .agents/skills/subagent-driven-development/SKILL.md
+  systematic-debugging:
+    detected: true
+    path: .agents/skills/systematic-debugging/SKILL.md
+  test-driven-development:
+    detected: true
+    path: .agents/skills/test-driven-development/SKILL.md
+  using-git-worktrees:
+    detected: true
+    path: .agents/skills/using-git-worktrees/SKILL.md
+  using-superpowers:
+    detected: true
+    path: .agents/skills/using-superpowers/SKILL.md
+  verification-before-completion:
+    detected: true
+    path: .agents/skills/verification-before-completion/SKILL.md
+  writing-plans:
+    detected: true
+    path: .agents/skills/writing-plans/SKILL.md
+  writing-skills:
+    detected: true
+    path: .agents/skills/writing-skills/SKILL.md

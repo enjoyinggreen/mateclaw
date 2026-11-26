@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 import vip.mate.exception.MateClawException;
+import vip.mate.llm.chatmodel.CopilotRuntimeManager;
 import vip.mate.llm.chatmodel.OpenAiModelsPath;
 import vip.mate.llm.chatmodel.ProviderGenerateKwargs;
 import vip.mate.llm.model.*;
@@ -38,6 +39,7 @@ public class ModelDiscoveryService {
     private final ModelConfigService modelConfigService;
     private final ObjectMapper objectMapper;
     private final OpenAIOAuthService openAIOAuthService;
+    private final CopilotRuntimeManager copilotRuntimeManager;
 
     /**
      * The Codex models endpoint that the ChatGPT subscription OAuth path exposes.
@@ -186,6 +188,11 @@ public class ModelDiscoveryService {
         }
 
         ModelProtocol protocol = ModelProtocol.fromChatModel(provider.getChatModel());
+        if (protocol == ModelProtocol.COPILOT_NATIVE
+                && !modelProviderService.isProviderConfigured(providerId)) {
+            throw new MateClawException("err.llm.runtime_auth_required",
+                    "Copilot runtime credentials are not configured");
+        }
         List<ModelInfoDTO> discovered = fetchRemoteModels(provider, protocol);
 
         // Layer 2: Protocol-aware allow/deny filtering. The listing endpoint
@@ -198,7 +205,9 @@ public class ModelDiscoveryService {
         // This catches any model the allow-list let through but the provider
         // actually rejects at request time. Failed probes are kept in the list
         // but marked probeOk=false so the UI can show a warning badge.
-        discovered = probeInParallel(discovered, provider, protocol);
+        if (protocol != ModelProtocol.COPILOT_NATIVE) {
+            discovered = probeInParallel(discovered, provider, protocol);
+        }
 
         // De-dupe against already-configured models for the "new" bucket
         Set<String> existingIds = modelConfigService.listModelsByProvider(providerId).stream()
@@ -413,12 +422,22 @@ public class ModelDiscoveryService {
         Set<String> existingIds = modelConfigService.listModelsByProvider(providerId).stream()
                 .map(ModelConfigEntity::getModelName)
                 .collect(Collectors.toSet());
+        Set<String> discoveredCopilotIds = protocol == ModelProtocol.COPILOT_NATIVE
+                ? fetchRemoteModels(provider, protocol).stream()
+                        .map(ModelInfoDTO::getId)
+                        .collect(Collectors.toSet())
+                : Set.of();
 
         int added = 0;
         int skipped = 0;
         for (String modelId : modelIds) {
             if (modelId == null || modelId.isBlank()) continue;
             if (existingIds.contains(modelId)) continue;
+            if (protocol == ModelProtocol.COPILOT_NATIVE && !discoveredCopilotIds.contains(modelId)) {
+                log.warn("[ModelDiscovery] Refusing to add {} — not present in the Copilot SDK catalog", modelId);
+                skipped++;
+                continue;
+            }
             // Defense-in-depth: never add a DashScope model that fails the protocol-aware check
             if (protocol == ModelProtocol.DASHSCOPE_NATIVE && !isDashScopeModelIdAcceptable(modelId)) {
                 log.warn("[ModelDiscovery] Refusing to add {} — blocked by DashScope native protocol filter", modelId);
@@ -450,6 +469,12 @@ public class ModelDiscoveryService {
             case ANTHROPIC_CLAUDE_CODE ->
                     throw new MateClawException("err.llm.oauth_no_discovery",
                             "OAuth provider 不支持模型发现");
+            case COPILOT_NATIVE ->
+                    copilotRuntimeManager.listModels().stream()
+                            .filter(model -> model != null && StringUtils.hasText(model.id()))
+                            .map(model -> new ModelInfoDTO(model.id(),
+                                    StringUtils.hasText(model.name()) ? model.name() : model.id()))
+                            .toList();
         };
     }
 
@@ -650,6 +675,8 @@ public class ModelDiscoveryService {
             case OPENAI_CHATGPT, ANTHROPIC_CLAUDE_CODE ->
                     throw new MateClawException("err.llm.oauth_no_test",
                             "OAuth provider 不支持模型测试");
+            case COPILOT_NATIVE ->
+                    throw new MateClawException("Copilot does not support generative connection checks");
         };
     }
 

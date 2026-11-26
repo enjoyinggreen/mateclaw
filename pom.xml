@@ -83,6 +83,11 @@
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>com.microsoft</groupId>
+                <artifactId>copilot-sdk</artifactId>
+                <version>2.0.1</version>
+            </dependency>
             <!-- ==================== BOM Imports ==================== -->
             <!-- Keep provider and native speech transports on one compatible OkHttp family. -->
             <dependency>

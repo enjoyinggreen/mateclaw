@@ -117,6 +117,7 @@
     <!-- Tool discovery runs for every fresh agent instance; per-bean DEBUG
          lines obscure the actual graph and task lifecycle signals. -->
     <logger name="vip.mate.tool.ToolRegistry" level="INFO"/>
+    <logger name="vip.mate.llm.copilot.CopilotDiagnosticRecorder" level="WARN"/>
 
     <!-- 飞书 SDK：确保事件处理异常不被过滤（SDK 内部 HandlerNotFoundException 等） -->
     <logger name="com.lark.oapi" level="WARN"/>

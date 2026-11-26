@@ -498,6 +498,10 @@ public class NodeStreamingChatHelper {
                 || payloadText.contains("请求体过大"))) {
             return ErrorType.PAYLOAD_TOO_LARGE;
         }
+        if (payloadText.contains("prompt was flagged")
+                && payloadText.contains("usage policy")) {
+            return ErrorType.CLIENT_ERROR;
+        }
         // PTL: prompt too long / context length exceeded
         if (msg.contains("prompt is too long")
                 || msg.contains("context_length_exceeded")
@@ -1595,9 +1599,10 @@ public class NodeStreamingChatHelper {
 
         Throwable error = errorRef.get();
         if (error != null) {
+            ErrorType errorType = classifyError(error);
             boolean hasAccumulatedContent = !contentAccum.isEmpty() || !toolCallAccumulators.isEmpty();
 
-            if (hasAccumulatedContent) {
+            if (hasAccumulatedContent && errorType != ErrorType.CLIENT_ERROR) {
                 // ===== 优雅降级：LLM 已产出部分内容（如 engine_overloaded 在流尾部触发） =====
                 log.warn("[{}] Stream error after partial content ({} chars, {} tool calls), " +
                                 "using accumulated content as partial result: {}",
@@ -1614,8 +1619,6 @@ public class NodeStreamingChatHelper {
             }
 
             // ===== 无内容：分类错误并决定是否重试 =====
-            ErrorType errorType = classifyError(error);
-
             // Extract the provider-stated retry window once per failure and
             // publish it for both consumers (next attempt's backoff; health
             // cooldown override on failover). Non-throttling types clear the

@@ -988,7 +988,8 @@ export interface ProviderInfo {
   /**
    * Machine-readable next-step key driving the popup primary button.
    * fill_base_url / fill_api_key / start_oauth / configure_required_fields /
-   * test_connection / pull_model / wait_cooldown / reprobe / none.
+   * test_connection / pull_model / wait_cooldown / reprobe /
+   * configure_runtime_credentials / none.
    */
   suggestedAction?: string
   /** i18n key for the actionable hint, e.g. "provider.hint.llamacppBaseUrlExample". */

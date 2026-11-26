@@ -9,6 +9,7 @@ import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 import vip.mate.tool.guard.WorkspacePathGuard;
+import vip.mate.tool.mcp.runtime.McpToolResultCapture;
 
 import java.io.*;
 import java.nio.file.Files;
@@ -85,11 +86,22 @@ public class DocumentExtractTool {
             // resolution before surfacing the boundary error.
             Path attachment = ChatUploadResolver.resolve(filePath);
             if (attachment == null) {
-                return errorResult(filePath, e.getMessage(), new ArrayList<>());
+                return reportOutcome(errorResult(filePath, e.getMessage(), new ArrayList<>()), ctx);
             }
             path = attachment;
         }
-        return extractResolved(filePath, path, options);
+        return reportOutcome(extractResolved(filePath, path, options), ctx);
+    }
+
+    private String reportOutcome(String result, ToolContext context) {
+        var capture = McpToolResultCapture.from(context);
+        if (capture != null && JSONUtil.isTypeJSONObject(result)) {
+            JSONObject outcome = JSONUtil.parseObj(result);
+            if (Boolean.TRUE.equals(outcome.getBool("error"))) {
+                capture.recordFailure(outcome.getStr("message", "Document extraction failed"));
+            }
+        }
+        return result;
     }
 
     /**
