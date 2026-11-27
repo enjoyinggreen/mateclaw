@@ -135,3 +135,4 @@ __pycache__/
 *.pyc
 specs/**
 docs/**
+.specify/**

@@ -36,8 +36,11 @@
             <maxHistory>${MAX_HISTORY}</maxHistory>
             <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
         </rollingPolicy>
-        <encoder>
-            <pattern>${LOG_PATTERN}</pattern>
+        <encoder class="ch.qos.logback.core.encoder.LayoutWrappingEncoder">
+            <layout class="vip.mate.logging.SensitiveInfoPatternLayout">
+                <pattern>${LOG_PATTERN}</pattern>
+                <sensitiveInfoEnabled>${MATECLAW_LOG_SENSITIVE_INFO:-false}</sensitiveInfoEnabled>
+            </layout>
             <charset>UTF-8</charset>
         </encoder>
     </appender>
@@ -54,8 +57,11 @@
             <maxHistory>${MAX_HISTORY}</maxHistory>
             <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
         </rollingPolicy>
-        <encoder>
-            <pattern>${LOG_PATTERN}</pattern>
+        <encoder class="ch.qos.logback.core.encoder.LayoutWrappingEncoder">
+            <layout class="vip.mate.logging.SensitiveInfoPatternLayout">
+                <pattern>${LOG_PATTERN}</pattern>
+                <sensitiveInfoEnabled>${MATECLAW_LOG_SENSITIVE_INFO:-false}</sensitiveInfoEnabled>
+            </layout>
             <charset>UTF-8</charset>
         </encoder>
     </appender>
@@ -74,8 +80,11 @@
             <maxHistory>7</maxHistory>
             <totalSizeCap>500MB</totalSizeCap>
         </rollingPolicy>
-        <encoder>
-            <pattern>${LOG_PATTERN}</pattern>
+        <encoder class="ch.qos.logback.core.encoder.LayoutWrappingEncoder">
+            <layout class="vip.mate.logging.SensitiveInfoPatternLayout">
+                <pattern>${LOG_PATTERN}</pattern>
+                <sensitiveInfoEnabled>${MATECLAW_LOG_SENSITIVE_INFO:-false}</sensitiveInfoEnabled>
+            </layout>
             <charset>UTF-8</charset>
         </encoder>
     </appender>

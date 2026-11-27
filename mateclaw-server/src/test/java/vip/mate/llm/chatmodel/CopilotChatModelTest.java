@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.microsoft.copilot.CopilotSession;
 import com.microsoft.copilot.CopilotClient;
+import com.microsoft.copilot.SystemMessageMode;
 import com.microsoft.copilot.generated.AssistantMessageDeltaEvent;
 import com.microsoft.copilot.generated.AssistantMessageDeltaEvent.AssistantMessageDeltaEventData;
 import com.microsoft.copilot.generated.AssistantMessageEvent;
@@ -61,6 +62,39 @@ import vip.mate.llm.copilot.CopilotProperties;
 
 class CopilotChatModelTest {
     private static final ObjectMapper JSON = new ObjectMapper();
+
+    @Test
+    void independentSessionReplacesSdkSystemPromptWithApplicationInstructions() {
+        var fixture = fixture(List.of());
+        fixture.model.call(new Prompt(List.of(
+                new SystemMessage("application rules"), new UserMessage("hello"))));
+
+        var system = fixture.sessionConfig.get().getSystemMessage();
+        assertEquals(SystemMessageMode.REPLACE, system.getMode());
+        assertEquals("application rules", system.getContent());
+    }
+
+    @Test
+    void sharedSessionReplacesSdkSystemPromptWithApplicationInstructions() {
+        CopilotClient client = mock(CopilotClient.class);
+        CopilotSession session = mock(CopilotSession.class);
+        var properties = new CopilotProperties();
+        properties.setGithubToken("test-token");
+        var manager = new CopilotRuntimeManager(properties, client);
+        when(client.createSession(any(CreateSessionOptions.class)))
+                .thenReturn(CompletableFuture.completedFuture(session));
+        when(session.on(any(Consumer.class))).thenReturn((Closeable) () -> {});
+        when(session.sendAndWait(any(MessageOptions.class)))
+                .thenReturn(CompletableFuture.completedFuture(response("answer")));
+
+        new CopilotChatModel(manager, "gpt-test", 7L).call(
+                new Prompt(List.of(new SystemMessage("application rules"), new UserMessage("hello"))));
+
+        var config = org.mockito.ArgumentCaptor.forClass(CreateSessionOptions.class);
+        verify(client).createSession(config.capture());
+        assertEquals(SystemMessageMode.REPLACE, config.getValue().getSystemMessage().getMode());
+        assertEquals("application rules", config.getValue().getSystemMessage().getContent());
+    }
 
     @Test
     void capturesOneToolCallWithoutInvokingItsBusinessCallback() throws Exception {

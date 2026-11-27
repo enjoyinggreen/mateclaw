@@ -173,9 +173,10 @@ class CopilotRequestHandlerAdapterTest {
         assertEquals("response body", new String(adapter.send(request, context(false)).body().readAllBytes(),
                 StandardCharsets.UTF_8));
         String output = Files.readString(diagnosticFile());
-        assertTrue(output.contains("test-secret"));
-        assertTrue(output.contains("test-request-cookie"));
-        assertTrue(output.contains("test-response-cookie"));
+        assertFalse(output.contains("test-secret"));
+        assertFalse(output.contains("test-request-cookie"));
+        assertFalse(output.contains("test-response-cookie"));
+        assertTrue(output.contains("[redacted]"));
         assertTrue(output.contains("https://example.test/inference?model=test"));
         assertFalse(output.contains("payloadBase64"));
         assertTrue(output.contains("\"payloadText\":\"request body\""));
@@ -204,7 +205,10 @@ class CopilotRequestHandlerAdapterTest {
 
         String output = Files.readString(diagnosticFile());
         assertTrue(output.contains("wss://example.test/model"));
-        assertTrue(output.contains("test-ws-cookie"));
+        assertFalse(output.contains("test-ws-cookie"));
+        assertTrue(output.contains("[redacted]"));
+        assertTrue(records().stream().allMatch(record ->
+                "copilot-session-test".equals(record.path("copilotSessionId").asText())));
         assertFalse(output.contains("payloadBase64"));
         assertTrue(output.contains("\"payloadText\":\"ws request\""));
         assertTrue(output.contains("\"payloadText\":\"中文响应\""));
@@ -275,7 +279,7 @@ class CopilotRequestHandlerAdapterTest {
             assertEquals(200, response.statusCode());
             assertEquals("local request", new String(response.body().readAllBytes(), StandardCharsets.UTF_8));
             String output = Files.readString(diagnosticFile());
-            assertTrue(output.contains("session=local-test"));
+            assertFalse(output.contains("session=local-test"));
             assertFalse(output.contains("payloadBase64"));
             assertTrue(output.contains("\"payloadText\":\"local request\""));
         } finally {
@@ -307,7 +311,8 @@ class CopilotRequestHandlerAdapterTest {
                 assertEquals(sse, new String(response.readAllBytes(), StandardCharsets.UTF_8));
             }
             String log = Files.readString(tempDir.resolve("copilot-diagnostics/copilot-exchanges.jsonl"));
-            assertTrue(log.contains("session=example"));
+            assertFalse(log.contains("session=example"));
+            assertTrue(log.contains("[redacted]"));
             assertTrue(log.contains("hello"));
             assertTrue(log.contains("complete"));
             assertFalse(log.contains("response.output_text.delta"));
@@ -320,6 +325,47 @@ class CopilotRequestHandlerAdapterTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test
+    void exchangeLogRecordsCopilotSessionIdAlongsideRunId() throws Exception {
+        var adapter = new TestAdapter(exchangeRecorder(), (request, ignoredContext) ->
+                httpResponse(request, new ByteArrayInputStream("response".getBytes(StandardCharsets.UTF_8))), null);
+        HttpRequest request = HttpRequest.newBuilder(URI.create("https://example.test/inference")).GET().build();
+
+        try (var response = adapter.send(request, context(false)).body()) {
+            response.readAllBytes();
+        }
+
+        var records = Files.readAllLines(tempDir.resolve("copilot-diagnostics/copilot-exchanges.jsonl"))
+                .stream()
+                .map(line -> {
+                    try {
+                        return JSON.readTree(line);
+                    } catch (IOException error) {
+                        throw new IllegalStateException(error);
+                    }
+                })
+                .toList();
+        assertEquals(2, records.size());
+        assertEquals("copilot-session-test", records.getFirst().path("copilotSessionId").asText());
+        assertEquals(records.getFirst().path("runId").asText(), records.getLast().path("runId").asText());
+        assertFalse(records.getFirst().path("runId").asText().isBlank());
+        assertEquals("copilot-session-test", records.getLast().path("copilotSessionId").asText());
+
+        Path runLog = tempDir.resolve("copilot-diagnostics")
+                .resolve(records.getFirst().path("runId").asText() + ".jsonl");
+        var runEntries = Files.readAllLines(runLog).stream()
+                .map(line -> {
+                    try {
+                        return JSON.readTree(line);
+                    } catch (IOException error) {
+                        throw new IllegalStateException(error);
+                    }
+                })
+                .toList();
+        assertTrue(runEntries.stream().allMatch(record ->
+                "copilot-session-test".equals(record.path("copilotSessionId").asText())));
     }
 
     @Test
@@ -579,7 +625,7 @@ class CopilotRequestHandlerAdapterTest {
         if (cancelled) {
             cancellation.complete(null);
         }
-        return CopilotWebSocketTestContext.create("sdk-request", cancellation);
+        return CopilotWebSocketTestContext.create("sdk-request", "copilot-session-test", cancellation);
     }
 
     @SuppressWarnings("unchecked")

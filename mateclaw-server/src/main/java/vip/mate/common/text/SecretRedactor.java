@@ -30,6 +30,7 @@ public final class SecretRedactor {
             // Provider key prefixes: OpenAI (incl. sk-proj-), Anthropic, GitHub,
             // Slack, Google, AWS access key ids.
             Pattern.compile("\\bsk-[A-Za-z0-9_-]{12,}"),
+            Pattern.compile("\\bgithub_pat_[A-Za-z0-9_]{20,}"),
             Pattern.compile("\\bgh[pousr]_[A-Za-z0-9]{16,}"),
             Pattern.compile("\\bxox[baprs]-[A-Za-z0-9-]{10,}"),
             Pattern.compile("\\bAIza[A-Za-z0-9_-]{20,}"),
@@ -38,15 +39,30 @@ public final class SecretRedactor {
             Pattern.compile("(?i)\\bbearer\\s+[A-Za-z0-9._~+/=-]{16,}"),
             // Explicit assignments — keep the field name, mask only the value,
             // so "api_key = [redacted]" still reads as what it was.
-            Pattern.compile("(?i)\\b(api[_-]?key|access[_-]?token|auth[_-]?token|secret[_-]?key"
+            Pattern.compile("(?i)\\b(api[_-]?key|access[_-]?token|auth[_-]?token|session[_-]?token|secret[_-]?key"
                     + "|client[_-]?secret|password|passwd|token|secret)\\b\\s*[:=]\\s*"
                     + "[\"']?[^\\s\"',;]{6,}[\"']?")
     );
 
     /** Index of the field-name group in the assignment pattern above. */
     private static final int ASSIGNMENT_PATTERN_INDEX = PATTERNS.size() - 1;
+    private static final String SENSITIVE_FIELD = "(?:api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token"
+                    + "|id[_-]?token|github[_-]?token|token|secret(?:[_-]?key)?"
+                    + "|session[_-]?token"
+                    + "|client[_-]?secret|password|passwd|authorization|proxy-authorization"
+                    + "|cookie|set-cookie|credential)";
+    private static final Pattern SENSITIVE_FIELD_NAME = Pattern.compile("(?i)" + SENSITIVE_FIELD);
+    private static final Pattern SESSION_TOKEN_ASSIGNMENT = Pattern.compile(
+            "(?i)\\b(session[_-]?token)\\b\\s*[:=]\\s*[\"']?[^\\s\"',;]+[\"']?");
+    private static final Pattern JSON_SECRET_FIELD = Pattern.compile(
+            "(?i)(\"" + SENSITIVE_FIELD + "\"\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\""
+                    + "|\\[[^\\]]*\\]|\\{[^{}]*\\}|[^,}\\]\\s]+)");
 
     private SecretRedactor() {
+    }
+
+    public static boolean isSensitiveField(String name) {
+        return name != null && SENSITIVE_FIELD_NAME.matcher(name).matches();
     }
 
     /**
@@ -65,6 +81,7 @@ public final class SecretRedactor {
                     ? PATTERNS.get(i).matcher(out).replaceAll("$1=" + MASK)
                     : PATTERNS.get(i).matcher(out).replaceAll(MASK);
         }
-        return out;
+        out = SESSION_TOKEN_ASSIGNMENT.matcher(out).replaceAll("$1=" + MASK);
+        return JSON_SECRET_FIELD.matcher(out).replaceAll("$1\"" + MASK + "\"");
     }
 }

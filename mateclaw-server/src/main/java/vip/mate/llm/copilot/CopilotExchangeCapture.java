@@ -21,6 +21,7 @@ final class CopilotExchangeCapture {
             .streamReadConstraints(StreamReadConstraints.builder().maxStringLength(MAX_BODY_BYTES).build())
             .build();
     private final String runId;
+    private final String copilotSessionId;
     private final CopilotDiagnosticRecorder.Transport transport;
     private final Clock clock;
     private final Consumer<Map<String, Object>> writer;
@@ -51,12 +52,25 @@ final class CopilotExchangeCapture {
 
     CopilotExchangeCapture(String runId, CopilotDiagnosticRecorder.Transport transport,
             Clock clock, Consumer<Map<String, Object>> writer) {
-        this(runId, transport, clock, writer, MAX_BODY_BYTES);
+        this(runId, null, transport, clock, writer, MAX_BODY_BYTES);
     }
 
     CopilotExchangeCapture(String runId, CopilotDiagnosticRecorder.Transport transport,
             Clock clock, Consumer<Map<String, Object>> writer, int maxBodyBytes) {
+        this(runId, null, transport, clock, writer, maxBodyBytes);
+    }
+
+    CopilotExchangeCapture(String runId, String copilotSessionId,
+            CopilotDiagnosticRecorder.Transport transport, Clock clock,
+            Consumer<Map<String, Object>> writer) {
+        this(runId, copilotSessionId, transport, clock, writer, MAX_BODY_BYTES);
+    }
+
+    private CopilotExchangeCapture(String runId, String copilotSessionId,
+            CopilotDiagnosticRecorder.Transport transport, Clock clock,
+            Consumer<Map<String, Object>> writer, int maxBodyBytes) {
         this.runId = runId;
+        this.copilotSessionId = copilotSessionId;
         this.transport = transport;
         this.clock = clock;
         this.writer = writer;
@@ -152,6 +166,7 @@ final class CopilotExchangeCapture {
         Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("timestamp", clock.instant().toString());
         entry.put("runId", runId);
+        entry.put("copilotSessionId", copilotSessionId);
         entry.put("exchangeId", id);
         entry.put("transport", transport);
         entry.put("eventType", type);

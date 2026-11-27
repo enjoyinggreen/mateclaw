@@ -1,12 +1,14 @@
 package vip.mate.llm.copilot;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
+import java.io.StringWriter;
 import java.io.BufferedWriter;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
@@ -30,11 +32,16 @@ import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import vip.mate.common.text.SecretRedactor;
 
 @Component
 public final class CopilotDiagnosticRecorder {
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final JsonFactory REDACTION_JSON = JsonFactory.builder()
+            .streamReadConstraints(StreamReadConstraints.builder().maxStringLength(Integer.MAX_VALUE).build())
+            .build();
     private static final Logger LOG = LoggerFactory.getLogger(CopilotDiagnosticRecorder.class);
     private static final long TERMINAL_RESERVE_BYTES = 512;
     private static final String RAW_FILE_NAME = "copilot-raw.jsonl";
@@ -46,28 +53,53 @@ public final class CopilotDiagnosticRecorder {
     private final Path directory;
     private final Clock clock;
     private final DiagnosticWriter writer;
+    private final boolean sensitiveInfoEnabled;
     private Instant lastRawCleanup;
 
     @Autowired
-    public CopilotDiagnosticRecorder(CopilotProperties properties) {
+    public CopilotDiagnosticRecorder(
+            CopilotProperties properties,
+            @Value("${MATECLAW_LOG_SENSITIVE_INFO:false}") boolean sensitiveInfoEnabled) {
         this(properties, resolveLogHome(), Clock.systemUTC(),
-                (path, line) -> append(path, line, path.getFileName().toString().equals(RAW_FILE_NAME)));
+                (path, line) -> append(path, line, path.getFileName().toString().equals(RAW_FILE_NAME)),
+                sensitiveInfoEnabled);
     }
 
     CopilotDiagnosticRecorder(CopilotProperties properties, Path logHome, Clock clock) {
         this(properties, logHome, clock,
-                (path, line) -> append(path, line, path.getFileName().toString().equals(RAW_FILE_NAME)));
+                (path, line) -> append(path, line, path.getFileName().toString().equals(RAW_FILE_NAME)), false);
+    }
+
+    CopilotDiagnosticRecorder(
+            CopilotProperties properties, Path logHome, Clock clock, boolean sensitiveInfoEnabled) {
+        this(properties, logHome, clock,
+                (path, line) -> append(path, line, path.getFileName().toString().equals(RAW_FILE_NAME)),
+                sensitiveInfoEnabled);
     }
 
     CopilotDiagnosticRecorder(
             CopilotProperties properties, Path logHome, Clock clock, DiagnosticWriter writer) {
+        this(properties, logHome, clock, writer, false);
+    }
+
+    CopilotDiagnosticRecorder(
+            CopilotProperties properties,
+            Path logHome,
+            Clock clock,
+            DiagnosticWriter writer,
+            boolean sensitiveInfoEnabled) {
         this.properties = properties;
         this.directory = logHome.resolve("copilot-diagnostics");
         this.clock = clock;
         this.writer = writer;
+        this.sensitiveInfoEnabled = sensitiveInfoEnabled;
     }
 
     public Run beginRun(Transport transport) {
+        return beginRun(transport, null);
+    }
+
+    public Run beginRun(Transport transport, String copilotSessionId) {
         boolean enabled = properties.getDiagnostics().isEnabled();
         boolean rawEnabled = enabled && properties.getDiagnostics().isRawEnabled();
         if (enabled) {
@@ -85,6 +117,7 @@ public final class CopilotDiagnosticRecorder {
                 Math.min(configuredCap, CopilotProperties.Diagnostics.MAX_BYTES_PER_RUN));
         return new Run(
                 id,
+                copilotSessionId,
                 transport,
                 directory.resolve(rawEnabled ? RAW_FILE_NAME : id + ".jsonl"),
                 enabled,
@@ -92,8 +125,10 @@ public final class CopilotDiagnosticRecorder {
                 byteCap,
                 clock,
                 writer,
+                sensitiveInfoEnabled,
                 enabled && properties.getDiagnostics().isExchangeEnabled()
-                        ? new CopilotExchangeCapture(id, transport, clock, this::writeExchange)
+                        ? new CopilotExchangeCapture(
+                                id, copilotSessionId, transport, clock, this::writeExchange)
                         : null);
     }
 
@@ -242,7 +277,8 @@ public final class CopilotDiagnosticRecorder {
 
     private void writeExchange(Map<String, Object> entry) {
         try {
-            byte[] line = (JSON.writeValueAsString(entry) + "\n").getBytes(StandardCharsets.UTF_8);
+            byte[] line = redactSensitiveInfo(JSON.writeValueAsString(entry), sensitiveInfoEnabled)
+                    .concat("\n").getBytes(StandardCharsets.UTF_8);
             withRawLock(directory, () -> appendRaw(directory.resolve(EXCHANGE_FILE_NAME), line));
         } catch (IOException | RuntimeException failure) {
             logFailure("exchange write", failure);
@@ -329,6 +365,7 @@ public final class CopilotDiagnosticRecorder {
 
     public static final class Run {
         private final String id;
+        private final String copilotSessionId;
         private final Transport transport;
         private final Path file;
         private final boolean enabled;
@@ -336,6 +373,7 @@ public final class CopilotDiagnosticRecorder {
         private final long maxBytes;
         private final Clock clock;
         private final DiagnosticWriter writer;
+        private final boolean sensitiveInfoEnabled;
         private final CopilotExchangeCapture exchange;
         private long bytesWritten;
         private long sequence;
@@ -345,6 +383,7 @@ public final class CopilotDiagnosticRecorder {
 
         private Run(
                 String id,
+                String copilotSessionId,
                 Transport transport,
                 Path file,
                 boolean enabled,
@@ -352,8 +391,10 @@ public final class CopilotDiagnosticRecorder {
                 long maxBytes,
                 Clock clock,
                 DiagnosticWriter writer,
+                boolean sensitiveInfoEnabled,
                 CopilotExchangeCapture exchange) {
             this.id = id;
+            this.copilotSessionId = copilotSessionId;
             this.transport = transport == null ? Transport.UNKNOWN : transport;
             this.file = file;
             this.enabled = enabled;
@@ -361,6 +402,7 @@ public final class CopilotDiagnosticRecorder {
             this.maxBytes = maxBytes;
             this.clock = clock;
             this.writer = writer;
+            this.sensitiveInfoEnabled = sensitiveInfoEnabled;
             this.exchange = exchange;
         }
 
@@ -427,6 +469,7 @@ public final class CopilotDiagnosticRecorder {
             }
             DiagnosticEntry entry = new DiagnosticEntry(
                     id,
+                    copilotSessionId,
                     sequence + 1,
                     clock.instant().toString(),
                     transport,
@@ -439,8 +482,9 @@ public final class CopilotDiagnosticRecorder {
                     detail);
             byte[] line;
             try {
-                line = (JSON.writeValueAsString(entry) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            } catch (JsonProcessingException serializationFailure) {
+                line = redactSensitiveInfo(JSON.writeValueAsString(entry), sensitiveInfoEnabled)
+                        .concat("\n").getBytes(StandardCharsets.UTF_8);
+            } catch (IOException serializationFailure) {
                 writeFailed = true;
                 logFailure("serialization", serializationFailure);
                 return false;
@@ -468,8 +512,49 @@ public final class CopilotDiagnosticRecorder {
         }
     }
 
+    private static String redactSensitiveInfo(String serialized, boolean sensitiveInfoEnabled) throws IOException {
+        if (sensitiveInfoEnabled) return serialized;
+        return redactJson(serialized, 0);
+    }
+
+    private static String redactJson(String serialized, int depth) throws IOException {
+        try (var parser = REDACTION_JSON.createParser(serialized);
+             var output = new StringWriter();
+             var generator = REDACTION_JSON.createGenerator(output)) {
+            JsonToken token;
+            while ((token = parser.nextToken()) != null) {
+                if (token == JsonToken.FIELD_NAME && SecretRedactor.isSensitiveField(parser.currentName())) {
+                    generator.writeFieldName(parser.currentName());
+                    parser.nextToken();
+                    parser.skipChildren();
+                    generator.writeString(SecretRedactor.MASK);
+                } else if (token == JsonToken.VALUE_STRING) {
+                    generator.writeString(redactText(parser.getText(), depth));
+                } else {
+                    generator.copyCurrentEvent(parser);
+                }
+            }
+            generator.flush();
+            return output.toString();
+        }
+    }
+
+    private static String redactText(String text, int depth) {
+        String stripped = text.stripLeading();
+        if (stripped.startsWith("{") || stripped.startsWith("[")) {
+            if (depth >= 16) return SecretRedactor.MASK;
+            try {
+                return redactJson(text, depth + 1);
+            } catch (IOException ignored) {
+                // Incomplete or non-JSON payloads remain text.
+            }
+        }
+        return SecretRedactor.redact(text);
+    }
+
     private record DiagnosticEntry(
             String runId,
+            String copilotSessionId,
             long sequence,
             String timestamp,
             Transport transport,

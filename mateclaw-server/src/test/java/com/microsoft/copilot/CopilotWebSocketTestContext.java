@@ -9,9 +9,14 @@ public final class CopilotWebSocketTestContext {
     private CopilotWebSocketTestContext() {}
 
     public static CopilotRequestContext create(String requestId, CompletableFuture<Void> cancellation) {
+        return create(requestId, null, cancellation);
+    }
+
+    public static CopilotRequestContext create(
+            String requestId, String sessionId, CompletableFuture<Void> cancellation) {
         CopilotRequestContext context = new CopilotRequestContext(
                 requestId,
-                null,
+                sessionId,
                 null,
                 null,
                 null,

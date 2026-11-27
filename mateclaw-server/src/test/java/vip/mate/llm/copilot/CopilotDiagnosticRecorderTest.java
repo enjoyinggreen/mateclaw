@@ -359,6 +359,90 @@ class CopilotDiagnosticRecorderTest {
     }
 
     @Test
+    void exchangeLogRedactsSensitiveValuesByDefault() throws Exception {
+        var properties = enabledProperties();
+        properties.getDiagnostics().setExchangeEnabled(true);
+        var run = new CopilotDiagnosticRecorder(properties, tempDir, Clock.fixed(NOW, ZoneOffset.UTC))
+                .beginRun(CopilotDiagnosticRecorder.Transport.HTTP);
+        String githubToken = "github_pat_PLACEHOLDEREXAMPLEVALUENOTAREALKEY";
+        run.recordDetail(CopilotDiagnosticRecorder.EventType.REQUEST_BODY,
+                Map.of("payloadText", "{\"access_token\":\"opaque-secret-value-123\","
+                        + "\"message\":\"" + githubToken + "\"}"));
+        run.completeExchangeRequest();
+        run.record(CopilotDiagnosticRecorder.EventType.TERMINAL,
+                CopilotDiagnosticRecorder.Status.SUCCEEDED, 0, 0, 0, null);
+
+        String output = Files.readString(tempDir.resolve("copilot-diagnostics/copilot-exchanges.jsonl"));
+        assertFalse(output.contains("opaque-secret-value-123"), output);
+        assertFalse(output.contains(githubToken), output);
+        assertTrue(output.contains("\"access_token\":\"[redacted]\""), output);
+    }
+
+    @Test
+    void redactedDiagnosticJsonRemainsValidWithAuthorizationArraysAndSessionTokens() throws Exception {
+        var properties = enabledProperties();
+        properties.getDiagnostics().setExchangeEnabled(true);
+        properties.getDiagnostics().setRawEnabled(true);
+        var run = new CopilotDiagnosticRecorder(properties, tempDir, Clock.fixed(NOW, ZoneOffset.UTC))
+                .beginRun(CopilotDiagnosticRecorder.Transport.HTTP);
+        var json = new ObjectMapper();
+        run.recordDetail(CopilotDiagnosticRecorder.EventType.REQUEST_HEADERS,
+                Map.of("headers", Map.of("authorization", java.util.List.of("Bearer PLACEHOLDEREXAMPLEVALUE"))));
+        run.recordDetail(CopilotDiagnosticRecorder.EventType.REQUEST_BODY,
+                Map.of("payloadText", "{\"session_token\":\"opaque-session-value\","
+                        + "\"message\":\"normal \\\"quoted\\\" text\","
+                        + "\"nested\":{\"session_token\":\"another-session-value\"},"
+                        + "\"encoded\":\"{\\\"session_token\\\":\\\"encoded-session-value\\\"}\"}"));
+        run.completeExchangeRequest();
+        run.recordDetail(CopilotDiagnosticRecorder.EventType.RESPONSE_HEADERS, Map.of());
+        run.recordDetail(CopilotDiagnosticRecorder.EventType.RESPONSE_BODY,
+                Map.of("payloadText", "{\"session_token\":\"response-session-value\"}"));
+        run.record(CopilotDiagnosticRecorder.EventType.TERMINAL,
+                CopilotDiagnosticRecorder.Status.SUCCEEDED, 0, 0, 0, null);
+
+        for (String file : java.util.List.of("copilot-raw.jsonl", "copilot-exchanges.jsonl")) {
+            var lines = Files.readAllLines(tempDir.resolve("copilot-diagnostics").resolve(file));
+            for (String line : lines) {
+                json.readTree(line);
+                assertFalse(line.contains("PLACEHOLDEREXAMPLEVALUE"));
+                assertFalse(line.contains("opaque-session-value"));
+                assertFalse(line.contains("another-session-value"));
+                assertFalse(line.contains("response-session-value"));
+                assertFalse(line.contains("encoded-session-value"));
+            }
+        }
+        var lines = Files.readAllLines(tempDir.resolve("copilot-diagnostics/copilot-exchanges.jsonl"));
+        var request = json.readTree(lines.getFirst());
+        assertEquals("[redacted]", request.path("headers").path("headers").path("authorization").asText());
+        assertEquals("[redacted]", request.path("body").path("session_token").asText());
+        assertEquals("normal \"quoted\" text", request.path("body").path("message").asText());
+        assertEquals("[redacted]", json.readTree(lines.getLast()).path("body").path("session_token").asText());
+    }
+
+    @Test
+    void exchangeLogCanIncludeSensitiveValuesWhenExplicitlyEnabled() throws Exception {
+        var properties = enabledProperties();
+        properties.getDiagnostics().setExchangeEnabled(true);
+        String githubToken = "github_pat_PLACEHOLDEREXAMPLEVALUENOTAREALKEY";
+        var run = new CopilotDiagnosticRecorder(properties, tempDir, Clock.fixed(NOW, ZoneOffset.UTC), true)
+                .beginRun(CopilotDiagnosticRecorder.Transport.HTTP);
+        String request = "{\"access_token\":\"opaque-secret-value-123\",\"session_token\":\"session-plain\","
+                + "\"message\":\"" + githubToken + "\"}";
+        run.recordDetail(CopilotDiagnosticRecorder.EventType.REQUEST_BODY, Map.of("payloadText", request));
+        run.completeExchangeRequest();
+        run.record(CopilotDiagnosticRecorder.EventType.TERMINAL,
+                CopilotDiagnosticRecorder.Status.SUCCEEDED, 0, 0, 0, null);
+
+        String output = Files.readString(tempDir.resolve("copilot-diagnostics/copilot-exchanges.jsonl"));
+        assertTrue(output.contains("opaque-secret-value-123"), output);
+        assertTrue(output.contains(githubToken), output);
+        assertTrue(output.contains("session-plain"), output);
+        for (String line : Files.readAllLines(tempDir.resolve("copilot-diagnostics/copilot-exchanges.jsonl"))) {
+            new ObjectMapper().readTree(line);
+        }
+    }
+
+    @Test
     void nestedJsonStringsInRequestsAndResponsesAreExpanded() throws Exception {
         var properties = enabledProperties();
         properties.getDiagnostics().setExchangeEnabled(true);

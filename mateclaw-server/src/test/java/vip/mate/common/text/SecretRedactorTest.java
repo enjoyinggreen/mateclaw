@@ -59,6 +59,32 @@ class SecretRedactorTest {
     }
 
     @Test
+    @DisplayName("fine-grained GitHub tokens and sensitive JSON fields are masked")
+    void masksFineGrainedGithubTokensAndJsonFields() {
+        String githubToken = "github_pat_PLACEHOLDEREXAMPLEVALUENOTAREALKEY";
+        String output = SecretRedactor.redact(
+                "{\"access_token\":\"opaque-secret-value-123\","
+                        + "\"github_token\":\"another-secret-value\","
+                        + "\"message\":\"" + githubToken + "\"}");
+
+        assertFalse(output.contains("opaque-secret-value-123"), output);
+        assertFalse(output.contains("another-secret-value"), output);
+        assertFalse(output.contains(githubToken), output);
+        assertTrue(output.contains("\"access_token\":\"[redacted]\""), output);
+        assertTrue(output.contains("\"github_token\":\"[redacted]\""), output);
+        assertTrue(output.contains(SecretRedactor.MASK), output);
+    }
+
+    @Test
+    void masksSessionTokenInJsonAndPlainText() {
+        assertEquals("{\"session_token\":\"[redacted]\"}",
+                SecretRedactor.redact("{\"session_token\":\"opaque-session-value\"}"));
+        assertEquals("session_token=[redacted]",
+                SecretRedactor.redact("session_token=opaque-session-value"));
+        assertEquals("session_token=[redacted]", SecretRedactor.redact("session_token=abc"));
+    }
+
+    @Test
     @DisplayName("ordinary request text is left intact")
     void leavesNormalTextAlone() {
         String text = "帮我生成今天的运维日报，重点看错误率";

@@ -148,7 +148,7 @@ public final class CopilotChatModel implements ChatModel {
                 String systemMessage = systemMessage(prompt);
                 if (!systemMessage.isBlank()) {
                     config.setSystemMessage(new SystemMessageConfig()
-                            .setMode(SystemMessageMode.APPEND)
+                            .setMode(SystemMessageMode.REPLACE)
                             .setContent(systemMessage));
                 }
                 List<MessageAttachment> attachments = createAttachments(prompt);
@@ -221,7 +221,7 @@ public final class CopilotChatModel implements ChatModel {
                 String system = systemMessage(prompt);
                 if (!system.isBlank()) {
                     config.setSystemMessage(new SystemMessageConfig()
-                            .setMode(SystemMessageMode.APPEND).setContent(system));
+                            .setMode(SystemMessageMode.REPLACE).setContent(system));
                 }
                 synchronized (lock) {
                     if (cancelled) return;

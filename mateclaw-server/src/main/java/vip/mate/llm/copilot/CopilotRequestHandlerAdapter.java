@@ -50,7 +50,7 @@ public class CopilotRequestHandlerAdapter extends CopilotRequestHandler {
     protected HttpResponse<InputStream> sendRequest(
             HttpRequest request, CopilotRequestContext context) throws Exception {
         CopilotDiagnosticRecorder.Run run =
-                recorder.beginRun(CopilotDiagnosticRecorder.Transport.HTTP);
+                recorder.beginRun(CopilotDiagnosticRecorder.Transport.HTTP, context.sessionId());
         long startNanos = System.nanoTime();
         long requestBytes = request.bodyPublisher()
                 .map(HttpRequest.BodyPublisher::contentLength)
@@ -135,7 +135,7 @@ public class CopilotRequestHandlerAdapter extends CopilotRequestHandler {
     @Override
     protected CopilotWebSocketHandler openWebSocket(CopilotRequestContext context) throws Exception {
         CopilotDiagnosticRecorder.Run run =
-                recorder.beginRun(CopilotDiagnosticRecorder.Transport.WEBSOCKET);
+                recorder.beginRun(CopilotDiagnosticRecorder.Transport.WEBSOCKET, context.sessionId());
         long startNanos = System.nanoTime();
         AtomicLong requestBytes = new AtomicLong();
         AtomicLong responseBytes = new AtomicLong();
