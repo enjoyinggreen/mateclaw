@@ -43,6 +43,37 @@ import vip.mate.tool.ToolRegistry;
 import vip.mate.tool.disclosure.ToolDisclosureService;
 
 class AgentGraphBuilderCopilotReadinessTest {
+    @Test
+    void coordinatorCopilotModelReusesAgentSession() {
+        AgentGraphBuilder builder = mock(AgentGraphBuilder.class, CALLS_REAL_METHODS);
+        var policy = mock(vip.mate.team.service.TeamCoordinatorPolicy.class);
+        var factory = mock(ProviderChatModelFactory.class);
+        ReflectionTestUtils.setField(builder, "coordinatorPolicy", policy);
+        ReflectionTestUtils.setField(builder, "chatModelFactory", factory);
+        when(policy.isCoordinator(1L)).thenReturn(true);
+
+        CopilotSession session = mock(CopilotSession.class);
+        CopilotRuntimeManager manager = mock(CopilotRuntimeManager.class, CALLS_REAL_METHODS);
+        ReflectionTestUtils.setField(manager, "agentSessions", new ConcurrentHashMap<>());
+        org.mockito.Mockito.doReturn(CompletableFuture.completedFuture(session))
+                .when(manager).createSession(any(CreateSessionOptions.class));
+        when(session.on(any())).thenReturn(() -> {});
+        AssistantMessageEvent response = new AssistantMessageEvent();
+        response.setData(AssistantMessageEvent.AssistantMessageEventData.builder()
+                .messageId("message").content("answer").build());
+        when(session.sendAndWait(any(MessageOptions.class))).thenReturn(CompletableFuture.completedFuture(response));
+        var config = new ModelConfigEntity();
+        var retry = org.springframework.retry.support.RetryTemplate.builder().maxAttempts(1).build();
+        when(factory.buildFor(config, retry, true)).thenReturn(new CopilotChatModel(manager, "auto"));
+
+        ChatModel model = ReflectionTestUtils.invokeMethod(builder, "buildAgentChatModel", config, retry, 1L);
+        model.call(new Prompt("first"));
+        model.call(new Prompt("second"));
+
+        verify(manager).createSession(any(CreateSessionOptions.class));
+        verify(session, org.mockito.Mockito.never()).close();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"react", "plan_execute"})
     void configuredCopilotBuildsTheSelectedAgentThroughThePublicEntryPoint(String agentType) {
@@ -52,6 +83,10 @@ class AgentGraphBuilderCopilotReadinessTest {
                 ReflectionTestUtils.setField(builder, field.getName(), mock(field.getType()));
             }
         }
+        var mcpWorkspaceAccess = (vip.mate.tool.mcp.runtime.McpWorkspaceAccess)
+                ReflectionTestUtils.getField(builder, "mcpWorkspaceAccess");
+        when(mcpWorkspaceAccess.scope(any(), org.mockito.ArgumentMatchers.nullable(Long.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
         AgentEntity entity = new AgentEntity();
         entity.setId(1L);
         entity.setName("Copilot agent");
@@ -113,6 +148,10 @@ class AgentGraphBuilderCopilotReadinessTest {
                 ReflectionTestUtils.setField(builder, field.getName(), mock(field.getType()));
             }
         }
+        var mcpWorkspaceAccess = (vip.mate.tool.mcp.runtime.McpWorkspaceAccess)
+                ReflectionTestUtils.getField(builder, "mcpWorkspaceAccess");
+        when(mcpWorkspaceAccess.scope(any(), org.mockito.ArgumentMatchers.nullable(Long.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
 
         AgentEntity agent = mock(AgentEntity.class);
         when(agent.getId()).thenReturn(1L);
